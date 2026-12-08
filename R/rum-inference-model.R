@@ -156,11 +156,24 @@
   I
 }
 
+# TRUE when th is the fold state's own common parameters: fin's kappa, loading (on its
+# principal axes at q > 1, as .rum_fold_fit() puts it) and omega. The information caches hash
+# fin, so fin then pins th. FALSE with fin = NULL or any other th: the cache keys then hash th
+# itself. Before 0.4.3.9000 they did not, and a cache written at other common parameters was
+# read back as a hit (found by Jens Hainmueller's audit of 2026-12-08).
+.rum_th_is_fin <- function(th, fin) {
+  if (is.null(fin)) return(FALSE)
+  own <- tryCatch(list(kappa = fin$kappa, loading = if (.rum_th_nfac(th) > 1L)
+    .rum_canonical_loading(fin$loading) else fin$loading, omega = fin$omega), error = function(e) NULL)
+  identical(own, th)
+}
+
 # One fold's model information. With cache_net and cache_dir given (and the 'digest'
 # package available), it is cached at <cache_dir>/<cache_net>_fold<k>_M<M>.rds, keyed by a
 # hash of the fold's final state (network, kappa, loading, omega), the network's outputs mu,
 # the bank's designs, M, the quadrature and the seed (the same key and file layout as the
-# reproduction scripts, so their caches are read as is). A file whose key does not match is
+# reproduction scripts, so their caches are read as is), and of th when th is not that state's
+# own (.rum_th_is_fin(): fin = NULL, or a th moved away from fin). A file whose key does not match is
 # recomputed and, when cache_write is TRUE, overwritten, with a message. cache_require =
 # TRUE stops instead of computing (for parity checks that must read a cache). Returns
 # list(I, M, seconds, cache, hit).
@@ -179,6 +192,7 @@
         ids = data$ids, d = data$d, offsets = data$offsets, M = M,
         quad = unclass(quad)[c("u", "v", "weight")], seed = sd_k)
       if (nf > 1L) kl$n_fac <- nf                       # one factor keeps the v2 key
+      if (!.rum_th_is_fin(th, fin)) kl$theta <- th      # the fold state's own th keeps the v2 key
       key <- digest::digest(kl)
       f <- file.path(cache_dir, sprintf("%s_fold%d_M%d.rds", cache_net, k, M))
     } else message("package 'digest' is not installed; the model information is not cached")

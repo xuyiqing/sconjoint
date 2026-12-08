@@ -1,3 +1,13 @@
+# sconjoint 0.4.3.9000
+
+* Fixed a stale read in the two optional on-disk information caches (`.rum_cond_info_fold()` and
+  `.rum_model_info_fold()`; internal, off by default). Their keys covered the fold's fitted state
+  but not the common parameters (`kappa`, the loadings, `omega`) passed with it. A call with no fold
+  state and changed common parameters therefore read back the earlier matrix. The keys now include
+  those parameters whenever the fold state does not already fix them. Keys of caches written with a
+  fold state are unchanged. `sc_states()` and `sc_estimate()` do not use these caches, so no
+  estimate changes. Found by Jens Hainmueller.
+
 # sconjoint 0.4.3
 
 * `sc_plot_laws()`, `sc_plot_estimates()` and `sc_plot_preferences()` take `groups`: rows that belong
