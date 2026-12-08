@@ -158,3 +158,39 @@ test_that("own draws: with every respondent given the shared draws, exact equals
   l <- ci(data, tn$mu, tn$th, own, "louis", quad, ny = 3000L, seed = 2L)
   expect_lt(max(abs(l$I - a$I)) / max(abs(a$I)), 0.05)
 })
+
+# The cache key hashed fin but not th, so with fin = NULL a cache written at other common
+# parameters was read back as a hit (Jens Hainmueller's audit, 2026-12-08).
+test_that("the conditional-information cache is keyed by the common parameters", {
+  skip_if_not_installed("digest")
+  tn <- tiny(seed = 11L); data <- tiny_data(tn); crn <- tiny_crn(tn); quad <- small_quad()
+  fold <- rinf(".rum_cond_info_fold")
+  opt <- function(dir = NULL, ...) rinf(".rum_cond_options")(NULL, method = "exact", crn = crn, quad = quad,
+                                                             cache_dir = dir, cache_net = "t", ...)
+  fresh <- function(th) fold(data, tn$mu, th, 1L, opt(), NULL)$I          # no cache folder: always computed
+  moved <- list(kappa = replace(tn$th, "kappa", 1.1), omega = replace(tn$th, "omega", 0.9),
+                loading = replace(tn$th, "loading", list(tn$th$loading + 0.5)))
+  for (nm in names(moved)) {                                              # no fold state given (fin = NULL)
+    dir <- withr::local_tempdir(); th2 <- moved[[nm]]
+    a <- fold(data, tn$mu, tn$th, 1L, opt(dir), NULL)
+    expect_false(a$hit, info = nm)
+    expect_message(b <- fold(data, tn$mu, th2, 1L, opt(dir), NULL), "does not match")   # moved: recomputed
+    expect_false(b$hit, info = nm)
+    expect_identical(b$I, fresh(th2), info = nm)
+    expect_gt(max(abs(b$I - a$I)), 1e-3)
+    c2 <- fold(data, tn$mu, th2, 1L, opt(dir), NULL)                                    # unchanged: read back
+    expect_true(c2$hit, info = nm)
+    expect_identical(c2$I, b$I, info = nm)
+    expect_error(fold(data, tn$mu, tn$th, 1L, opt(dir, cache_require = TRUE), NULL), "does not match")
+  }
+  # a fold state vouches only for its own parameters
+  fin <- c(list(network = NULL), tn$th); dir <- withr::local_tempdir()
+  expect_true(rinf(".rum_th_is_fin")(tn$th, fin))
+  expect_false(rinf(".rum_th_is_fin")(moved$kappa, fin))
+  expect_false(rinf(".rum_th_is_fin")(tn$th, NULL))
+  expect_false(fold(data, tn$mu, tn$th, 1L, opt(dir), fin)$hit)
+  expect_true(fold(data, tn$mu, tn$th, 1L, opt(dir), fin)$hit)
+  expect_message(b <- fold(data, tn$mu, moved$kappa, 1L, opt(dir), fin), "does not match")
+  expect_false(b$hit)
+  expect_identical(b$I, fresh(moved$kappa))
+})
