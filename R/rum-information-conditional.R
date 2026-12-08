@@ -423,8 +423,9 @@
 # One fold's conditional information, mirroring .rum_model_info_fold(): designs drawn with
 # the fold's private seed (seed + k), cached at <cache_dir>/<cache_net>_fold<k>_<method>_M<M>
 # [_ny<ny>].rds keyed by a hash of the fold's final state, mu, the respondents' design keys
-# and task counts, the study, M, ny, the quadrature and the seed. Returns list(I, M, seconds,
-# cache, hit, check).
+# and task counts, the study, M, ny, the quadrature and the seed, and of th when th is not
+# that state's own (.rum_th_is_fin(): fin = NULL, or a th moved away from fin). Returns
+# list(I, M, seconds, cache, hit, check).
 .rum_cond_info_fold <- function(data, mu, th, k, cond, fin) {
   if (is.null(cond)) stop("info_basis 'conditional' needs cond = .rum_cond_options(...)")
   nf <- .rum_th_nfac(th)
@@ -448,6 +449,7 @@
         quad = unclass(quad)[c("u", "v", "weight")], seed = sd_k)
       if (identical(cond$draws, "own")) kl$draws <- "own"   # common draws keep the v1 key
       if (nf > 1L) kl$n_fac <- nf                          # one factor keeps the v1 key
+      if (!.rum_th_is_fin(th, fin)) kl$theta <- th         # the fold state's own th keeps the v1 key
       key <- digest::digest(kl)
       f <- file.path(cond$cache_dir, sprintf("%s_fold%d_%s_M%d.rds", cond$cache_net, k, tag, M))
     } else message("package 'digest' is not installed; the conditional information is not cached")

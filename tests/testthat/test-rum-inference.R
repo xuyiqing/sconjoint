@@ -175,6 +175,40 @@ test_that("the model information cache is optional, private to tempdir, and exac
   expect_length(list.files(dir, pattern = "^toy2"), 0L)
 })
 
+# The same gap as in the conditional-information cache: the key hashed fin but not th.
+test_that("the model information cache is keyed by the common parameters", {
+  skip_if_not_installed("digest")
+  fold <- rinf(".rum_model_info_fold"); fin <- fx$fins[[1L]]; quad <- rum_quadrature(c(9L, 7L))
+  th <- fin[c("kappa", "loading", "omega")]
+  mu <- rum_dnn_gaussian_forward(fin$network, fx$Z[fx$data$ids, , drop = FALSE])
+  run <- function(th, dir = NULL, fin = NULL, ...)
+    fold(fx$data, mu, th, 1L, 16L, quad, 5L, if (is.null(dir)) NULL else "t", dir, fin, ...)
+  fresh <- function(th) run(th)$I                                         # no cache folder: always computed
+  moved <- list(kappa = replace(th, "kappa", th$kappa + 1), omega = replace(th, "omega", th$omega + 0.5),
+                loading = replace(th, "loading", list(th$loading + 0.5)))
+  for (nm in names(moved)) {                                              # no fold state given (fin = NULL)
+    dir <- withr::local_tempdir(); th2 <- moved[[nm]]
+    a <- run(th, dir)
+    expect_false(a$hit, info = nm)
+    expect_message(b <- run(th2, dir), "does not match")                  # moved: recomputed
+    expect_false(b$hit, info = nm)
+    expect_identical(b$I, fresh(th2), info = nm)
+    expect_gt(max(abs(b$I - a$I)), 1e-3)
+    c2 <- run(th2, dir)                                                   # unchanged: read back
+    expect_true(c2$hit, info = nm)
+    expect_identical(c2$I, b$I, info = nm)
+    expect_error(run(th, dir, cache_require = TRUE), "does not match")
+  }
+  # a fold state vouches only for its own parameters
+  dir <- withr::local_tempdir()
+  expect_true(rinf(".rum_th_is_fin")(th, fin))
+  expect_false(run(th, dir, fin)$hit)
+  expect_true(run(th, dir, fin)$hit)
+  expect_message(b <- run(moved$kappa, dir, fin), "does not match")
+  expect_false(b$hit)
+  expect_identical(b$I, fresh(moved$kappa))
+})
+
 test_that("the formula state and influence values work with a single feature (p = 1)", {
   # Codex review of eae4719, finding 8: vapply() returns a vector when p = 1, and t() of it
   # was 1 x n, so naming its rows by respondent failed
