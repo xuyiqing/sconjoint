@@ -26,7 +26,12 @@ sc_fit(
 \arguments{
 \item{x}{Data from \code{\link[=sc_data]{sc_data()}}, with covariates \code{Z}.}
 
-\item{q}{Number of taste factors.}
+\item{q}{Number of taste factors, or several (for example \code{1:4}). With
+several, every candidate is trained in each fold on the same training and
+validation respondents, and the fold keeps the one with the smallest
+validation loss (ties to fewer factors) before polishing and scoring it, as
+in the paper. Folds may then differ in q; the candidates' losses are in the
+fit's \code{selection} element.}
 
 \item{folds}{Which folds to fit (default all).}
 

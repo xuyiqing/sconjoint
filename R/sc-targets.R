@@ -136,6 +136,11 @@ sc_share <- function(name, c, w = NULL) {
 #' @inheritParams sc_mean
 #' @param D The contest(s): a numeric vector (one contest) or a matrix with one
 #'   row per contest, columns = coded features; or feature names for one contest.
+#'   When the contest's coded difference depends on the respondent (for
+#'   example on their own ratings of the policy positions, as in the
+#'   partisan-bias GS model), a list with one such matrix per respondent, in
+#'   the data's respondent order, all with the same number of rows; `coef`
+#'   then weights the rows of every respondent's matrix.
 #' @param coef Weights of the rows: finite, nonnegative and summing to one
 #'   (default equal).
 #' @param order Nodes of the Gauss-Hermite rule in each of the two dimensions
@@ -147,6 +152,7 @@ sc_share <- function(name, c, w = NULL) {
 sc_contest <- function(name, D, coef = NULL, w = NULL, order = 41L) {
   force(D); force(coef); force(w); force(order)
   .sc_target(name, "choice", "onestep", function(ctx) {
+    if (is.list(D) && !is.data.frame(D)) return(list(.sc_contest_by_respondent(name, D, coef, .sc_resolve_w(w, ctx), order, ctx)))
     DD <- if (is.matrix(D)) {
       if (ncol(D) != ctx$p) stop(sprintf("contest rows need %d columns", ctx$p), call. = FALSE)
       .sc_check_columns(colnames(D), ctx, "contest")
@@ -162,6 +168,47 @@ sc_contest <- function(name, D, coef = NULL, w = NULL, order = 41L) {
     quad <- if (order == 41L) .rum_law_quadrature() else rum_quadrature(c(order, order))
     list(.rum_tgt_choice_set_pref(name, DD, cf, w = .sc_resolve_w(w, ctx), quad = quad))
   })
+}
+
+# Respondent-specific rows: D is a list of n matrices (rows x p), one per respondent, in the
+# data's respondent order; coef and side are one vector shared by all respondents or a list with
+# one vector per respondent. Row counts may differ across respondents when coef is a list.
+.sc_rows_by_respondent <- function(name, D, coef, side, w, position, order, kind, ctx, what) {
+  if (length(D) != ctx$n) stop(sprintf("a list of %s needs one matrix per respondent (%d)", what, ctx$n), call. = FALSE)
+  D <- lapply(D, function(m) if (is.matrix(m)) m else rbind(m))
+  nr <- vapply(D, nrow, 0L)
+  if (any(vapply(D, ncol, 0L) != ctx$p)) stop(sprintf("every respondent's %s matrix needs %d columns", what, ctx$p), call. = FALSE)
+  for (m in D) .sc_check_columns(colnames(m), ctx, what)
+  per <- function(v, label) {
+    if (is.list(v)) {
+      if (length(v) != ctx$n) stop(sprintf("%s as a list needs one vector per respondent", label), call. = FALSE)
+      v <- lapply(v, as.numeric)
+    } else {
+      if (length(unique(nr)) != 1L)
+        stop(sprintf("respondents have different numbers of rows: give %s as a list, one vector per respondent", label),
+             call. = FALSE)
+      v <- rep(list(as.numeric(v)), ctx$n)
+    }
+    if (any(lengths(v) != nr)) stop(sprintf("%s needs one entry per row", label), call. = FALSE)
+    v
+  }
+  cf <- per(coef, "coef"); sd <- per(side, "side")
+  if (!all(vapply(D, function(m) all(is.finite(m)), TRUE)) || !all(is.finite(unlist(cf))))
+    stop(sprintf("%s rows and coefficients must be finite numbers", what), call. = FALSE)
+  if (!all(unlist(sd) %in% c(-1, 1))) stop("side must be +1 or -1", call. = FALSE)
+  rows <- lapply(seq_len(ctx$n), function(i) list(D = unname(D[[i]]), coef = cf[[i]], side = sd[[i]]))
+  .rum_tgt_choice_rows(name, rows, group = seq_len(ctx$n), w = w, position = position, order = order, kind = kind)
+}
+
+.sc_contest_by_respondent <- function(name, D, coef, w, order, ctx) {
+  nr <- nrow(if (is.matrix(D[[1L]])) D[[1L]] else rbind(D[[1L]]))
+  cf <- if (is.null(coef)) rep(1 / nr, nr) else as.numeric(coef)
+  if (length(cf) != nr) stop("coef needs one weight per contest row", call. = FALSE)
+  if (any(cf < 0) || abs(sum(cf) - 1) > 1e-8)
+    stop("coef must be finite nonnegative weights summing to one (a mixture of contests)", call. = FALSE)
+  if (any(vapply(D, function(m) NROW(if (is.matrix(m)) m else rbind(m)), 0L) != nr))
+    stop("every respondent's contest matrix needs the same number of rows", call. = FALSE)
+  .sc_rows_by_respondent(name, D, cf, rep(1, nr), w, FALSE, order, "choice", ctx, "contest")
 }
 
 #' Average marginal effect of switching one attribute
@@ -269,9 +316,15 @@ sc_ame_switch <- function(name, attr, level, ref, design = NULL, draws = 40L, se
 #' contexts.
 #'
 #' @inheritParams sc_mean
-#' @param D Matrix of coded differences (focal minus opponent), one row per contest.
-#' @param coef Coefficient of each row.
-#' @param side Screen side of the focal profile in each row (`+1` or `-1`).
+#' @param D Matrix of coded differences (focal minus opponent), one row per
+#'   contest. When the contexts depend on the respondent (for example on their
+#'   own ratings of the policy positions), a list with one such matrix per
+#'   respondent, in the data's respondent order.
+#' @param coef Coefficient of each row. With a list `D`: one vector for all
+#'   respondents, or a list with one vector per respondent (needed when
+#'   respondents have different numbers of rows).
+#' @param side Screen side of the focal profile in each row (`+1` or `-1`);
+#'   with a list `D`, a vector or a list as for `coef`.
 #' @param position Keep position effects (default `TRUE`).
 #' @param order Nodes of the Gauss-Hermite rule (default 31).
 #' @param chunk Evaluate the rows in blocks of this many (memory; `NULL`: all at once).
@@ -281,7 +334,11 @@ sc_ame_switch <- function(name, attr, level, ref, design = NULL, draws = 40L, se
 #' sc_ame_rows("toy", D, coef = c(.5, -.5), side = c(1, -1))
 #' @export
 sc_ame_rows <- function(name, D, coef, side, w = NULL, position = TRUE, order = 31L, chunk = NULL) {
-  D <- as.matrix(D); force(coef); force(side); force(w); force(position); force(order); force(chunk)
+  force(coef); force(side); force(w); force(position); force(order); force(chunk)
+  if (is.list(D) && !is.data.frame(D))
+    return(.sc_target(name, "ame", "onestep", function(ctx)
+      list(.sc_rows_by_respondent(name, D, coef, side, .sc_resolve_w(w, ctx), position, order, "ame", ctx, "D"))))
+  D <- as.matrix(D)
   if (length(coef) != nrow(D) || length(side) != nrow(D)) stop("coef and side need one entry per row of D", call. = FALSE)
   cols <- colnames(D)
   rows <- list(D = unname(D), coef = as.numeric(coef), side = as.numeric(side))

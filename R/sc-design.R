@@ -212,9 +212,9 @@ sc_code <- function(design, A, B) {
   if (inherits(design, "sc_design")) sprintf("sc_design (%d attributes, %d tasks)", length(design$attributes), design$tasks)
   else design
 }
-# The design argument of sc_data(): NULL, "gs", "br" or an sc_design.
+# The design argument of sc_data(): NULL, "gs", "gs_pooled", "br" or an sc_design.
 .sc_design_arg <- function(design) {
   if (is.null(design) || inherits(design, "sc_design")) return(design)
-  if (is.character(design) && length(design) == 1L) return(match.arg(design, c("gs", "br")))
-  stop("design must be \"gs\", \"br\" or a design from sc_design()", call. = FALSE)
+  if (is.character(design) && length(design) == 1L) return(match.arg(design, c("gs", "gs_pooled", "br")))
+  stop("design must be \"gs\", \"gs_pooled\", \"br\" or a design from sc_design()", call. = FALSE)
 }

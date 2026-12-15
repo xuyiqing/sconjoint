@@ -43,7 +43,7 @@ test_that("sc_example_data('gs') returns the left-first candidate inputs", {
   gs <- sconjoint::gs2020
   p1 <- gs[gs$profile == 1L, ]
   flip <- p1$on_left == 0L
-  d0 <- as.matrix(p1[, grep("^diff_", names(p1))])
+  d0 <- as.matrix(p1[, setdiff(grep("^diff_", names(p1), value = TRUE), .RUM_GSP_FEATURES[-1L])])
   expect_identical(ex$data$y[flip], 1 - p1$choice[flip])
   expect_identical(ex$data$y[!flip], as.numeric(p1$choice[!flip]))
   expect_equal(ex$data$d[flip, ], -unname(d0[flip, ]))
