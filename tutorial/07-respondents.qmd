@@ -8,8 +8,8 @@ given that respondent's characteristics and choices.
 #| cache: false
 library(sconjoint)
 fits <- getOption("sconjoint.fits", "fits")
-gs <- sc_load(file.path(fits, "gs_q3.rds"))
-if (is.null(gs)) stop("This chapter needs the saved fit gs_q3.rds; see the installation chapter.")
+gs <- sc_load(file.path(fits, "gs_pooled.rds"))
+if (is.null(gs)) stop("This chapter needs the saved fit gs_pooled.rds; see the installation chapter.")
 ```
 
 ## Posterior
@@ -20,7 +20,7 @@ distribution is the *prior*. Combining the prior with the respondent's choices v
 produces an updated distribution of that respondent's tastes at the fitted parameters, known as the
 *posterior*.
 
-With thirteen tasks, a respondent's choices carry little information, so the posterior stays close
+With at most eleven tasks, a respondent's choices carry little information, so the posterior stays close
 to the prior and its mean is pulled toward the mean of respondents who share the same
 characteristics. As a result, the posterior serves as a prediction of the respondent's tastes rather
 than a measurement of them; only with many tasks does it concentrate around the respondent's own
@@ -42,10 +42,10 @@ round(post$contrasts[, c("prior_mean", "prior_sd", "mean", "sd", "lower", "upper
                          "prob_positive")], 2)
 ```
 
-The first two respondents start with similar priors---co-partisan tastes of about 1.4 and 1.1, both
-with a standard deviation of 0.87---but diverge after their thirteen choices: the first
-respondent's posterior mean rises to 1.75, and the second's falls to 0.27. The posterior standard
-deviations are about three quarters of the prior ones. The `prob_positive` column reports the
+The first two respondents start with almost the same prior---co-partisan tastes of about 0.94 and
+0.95, both with a standard deviation of 0.82---but diverge after their eleven choices: the first
+respondent's posterior mean rises to 1.42, and the second's falls to 0.76. The posterior standard
+deviations are about 0.7, somewhat below the prior ones. The `prob_positive` column reports the
 posterior probability that the co-partisan taste is positive.
 
 Setting `history = 0` returns the prior:
@@ -72,9 +72,9 @@ rbind(
   "fitted law" = c(sd = attr(law, "summary")[["sd"]], positive = attr(law, "summary")[["share_positive"]]))
 ```
 
-In this sample, the 1,377 posterior means spread less than the fitted law, and the share with a
-positive posterior mean matches neither the fitted share of 83.3% nor the corrected share of 82.5%
-in @sec-gs.
+In this sample, the 1,364 posterior means spread less than the fitted law, and the share with a
+positive posterior mean (89.7%) matches neither the fitted share of 81.8% nor the corrected share of
+81.0% in @sec-gs.
 
 Posterior summaries also condition on the fitted parameters and therefore carry no sampling
 uncertainty from the fit.

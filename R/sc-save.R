@@ -71,7 +71,7 @@ sc_save <- function(object, file, compress = "xz") {
   out <- list(format = .sc_format, format_version = .sc_format_version,
               package_version = as.character(utils::packageVersion("sconjoint")), created = format(Sys.time()),
               q = object$q, score = object$score, info = object$info, data = data, folds = folds,
-              settings = object$fits$settings,
+              settings = object$fits$settings, selection = object$fits$selection,
               fit_sha = vapply(folds, function(f) if (is.null(f$fit_sha)) NA_character_ else as.character(f$fit_sha), ""),
               checksum = digest::digest(lapply(folds, .sc_fold_core), algo = "xxhash64"))
   saveRDS(out, file, compress = compress)
@@ -112,5 +112,5 @@ sc_load <- function(file, check = TRUE) {
       .sc_network(f$network, length(f$preprocess$columns), length(dd$feature_names), hidden)
     list(k = f$k, network = net, preprocess = f$preprocess, heldout = f$heldout, validation = f$validation)
   })
-  .sc_new_states(x, z$q, folds, z$score, z$info, fits = list(folds = fits, settings = z$settings))
+  .sc_new_states(x, z$q, folds, z$score, z$info, fits = list(folds = fits, settings = z$settings, selection = z$selection))
 }

@@ -1,4 +1,29 @@
-# sconjoint 0.4.3.9000
+# sconjoint 0.5.0
+
+This version reproduces the paper's current results (the December 2026 draft): the Graham and
+Svolik application now follows their partisan-bias specification, and both applications choose the
+number of taste factors inside each training fold.
+
+* `sc_fit(q = )` takes several numbers of taste factors. In each fold it trains every candidate on
+  the same training and validation respondents, keeps the one with the smallest validation loss
+  (ties to fewer factors), and polishes and scores only that one. The held-out respondents play no
+  part in the choice, so folds can end with different numbers. The fit's `selection` table lists
+  every candidate's validation loss; `sc_states()`, `sc_estimate()`, `sc_save()` and `sc_load()`
+  handle fits whose folds differ in `q`, and the table is kept in `$fits$selection`.
+* New `sc_select_factors()`: combines separate fits at fixed numbers of factors by the same rule.
+  `sc_select_rank()` still compares such fits by held-out log score.
+* `gs2020` gains `scandal` and four columns of the partisan-bias model: `diff_violation`,
+  `diff_copartisan_violation`, `diff_economic_rating_sq` and `diff_social_rating_sq`. New dataset
+  `gs2020_ratings`: each respondent's ratings of the sixteen policy positions.
+* `sc_example_data("gs_pooled")` builds the paper's current inputs (five features; 1,587
+  respondents, 17,284 matchups without a scandal) and is now the default; `"gs"` keeps the earlier
+  30-feature specification. New built-in design `"gs_pooled"`, which codes simulated matchups with
+  each respondent's own ratings.
+* `sc_contest()` and `sc_ame_rows()` take a list of contest matrices, one per respondent, for
+  contests whose coded difference depends on the respondent (here, on their ratings).
+* New saved fits `gs_pooled.rds` and `br_selected.rds` (GitHub release `fits-2026-12`), with which
+  `sc_estimate()` reproduces the paper's estimates, standard errors and intervals. The book's
+  application chapters use them.
 
 * Fixed a stale read in the two optional on-disk information caches (`.rum_cond_info_fold()` and
   `.rum_model_info_fold()`; internal, off by default). Their keys covered the fold's fitted state

@@ -10,7 +10,12 @@ sc_contest(name, D, coef = NULL, w = NULL, order = 41L)
 \item{name}{Label of the target.}
 
 \item{D}{The contest(s): a numeric vector (one contest) or a matrix with one
-row per contest, columns = coded features; or feature names for one contest.}
+row per contest, columns = coded features; or feature names for one contest.
+When the contest's coded difference depends on the respondent (for
+example on their own ratings of the policy positions, as in the
+partisan-bias GS model), a list with one such matrix per respondent, in
+the data's respondent order, all with the same number of rows; \code{coef}
+then weights the rows of every respondent's matrix.}
 
 \item{coef}{Weights of the rows: finite, nonnegative and summing to one
 (default equal).}

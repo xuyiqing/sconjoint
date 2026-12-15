@@ -5,7 +5,7 @@
 \alias{gs2020}
 \title{Graham and Svolik (2020) candidate-choice conjoint on democratic norms}
 \format{
-A data frame with 41,314 rows (20,657 matchups x 2 profiles) and 60
+A data frame with 41,314 rows (20,657 matchups x 2 profiles) and 65
 columns:
 \describe{
 \item{respondent, task, profile}{Identifiers. \code{task} numbers a
@@ -47,6 +47,18 @@ fit.}
 liberal), raw party ID (-3 = strong Democrat to 3 = strong Republican,
 0 = pure independent) and the survey weight. Used for subgroups, not
 as model inputs.}
+\item{scandal}{1 if either candidate's conduct is one of the two
+scandals (\verb{v_*}), on both rows of the matchup. The partisan-bias model
+drops these matchups (two per respondent).}
+\item{diff_violation, diff_copartisan_violation, diff_economic_rating_sq,
+diff_social_rating_sq}{Partisan-bias features, candidate 1 minus
+candidate 2 (zeros on profile 2 rows): a democratic violation (any of
+the seven \verb{u_*} codes), a violation by a co-partisan candidate, and the
+squared rating the respondent gave the candidate's economic and social
+position (0-100, divided by 100) minus one. The two rating features are
+\code{NA} for the 18 respondents without all 16 ratings. With
+\code{diff_respParty} they are the five features of Graham and Svolik's
+partisan-bias model (their replication script \code{structural.R}).}
 }
 }
 \source{
@@ -82,6 +94,12 @@ position effect is defined by screen side, the paper's fits put the
 left-displayed candidate first: y = 1 means the left candidate was chosen
 and d = left minus right. Use \code{on_left} to rebuild that orientation, or call
 \code{\link[=sc_example_data]{sc_example_data()}}, which does it for you.
+
+The paper's current Graham and Svolik model follows their partisan-bias
+specification: co-partisanship, a pooled democratic violation, their
+interaction, and the respondent's own ratings of the two policy positions.
+The last four columns hold those features and \code{scandal} flags the matchups
+that model drops; \link{gs2020_ratings} holds the ratings themselves.
 }
 \examples{
 data(gs2020)

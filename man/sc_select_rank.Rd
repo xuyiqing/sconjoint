@@ -2,7 +2,7 @@
 % Please edit documentation in R/sc-fit.R
 \name{sc_select_rank}
 \alias{sc_select_rank}
-\title{Choose the number of taste factors by held-out log score}
+\title{Compare numbers of taste factors by held-out log score}
 \usage{
 sc_select_rank(fits, threshold = 2)
 }
@@ -20,8 +20,11 @@ A data frame with one row per q: \code{q}, \code{n}, \code{mean_heldout},
 \code{diff_to_prev}, \code{se_diff}, \code{z}, \code{moves}, \code{selected}.
 }
 \description{
-Applies the paper's rank rule to fits at successive numbers of taste
-factors. Each respondent's held-out log score comes from the fold that did
+Compares fits at successive numbers of taste factors by the held-out log
+score. (The paper chooses the number of factors inside each training fold,
+with \code{\link[=sc_select_factors]{sc_select_factors()}} or \code{sc_fit(q = )}; the held-out scores are used
+only to compare fits.) The rule below is the earlier rank rule, kept for
+comparison. Each respondent's held-out log score comes from the fold that did
 not train on them. Starting from the smallest q, the rule moves from q - 1
 to q only if the paired gain (mean over respondents of the score at q minus
 the score at q - 1) is more than \code{threshold} standard errors, and stops at

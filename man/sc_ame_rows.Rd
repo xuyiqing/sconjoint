@@ -18,11 +18,17 @@ sc_ame_rows(
 \arguments{
 \item{name}{Label of the target.}
 
-\item{D}{Matrix of coded differences (focal minus opponent), one row per contest.}
+\item{D}{Matrix of coded differences (focal minus opponent), one row per
+contest. When the contexts depend on the respondent (for example on their
+own ratings of the policy positions), a list with one such matrix per
+respondent, in the data's respondent order.}
 
-\item{coef}{Coefficient of each row.}
+\item{coef}{Coefficient of each row. With a list \code{D}: one vector for all
+respondents, or a list with one vector per respondent (needed when
+respondents have different numbers of rows).}
 
-\item{side}{Screen side of the focal profile in each row (\code{+1} or \code{-1}).}
+\item{side}{Screen side of the focal profile in each row (\code{+1} or \code{-1});
+with a list \code{D}, a vector or a list as for \code{coef}.}
 
 \item{w}{Optional respondent weights: the name of a 0/1 grouping variable
 of the data, a vector with one weight per respondent, or a function of the

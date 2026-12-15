@@ -21,7 +21,13 @@
 #' and d = left minus right. Use `on_left` to rebuild that orientation, or call
 #' [sc_example_data()], which does it for you.
 #'
-#' @format A data frame with 41,314 rows (20,657 matchups x 2 profiles) and 60
+#' The paper's current Graham and Svolik model follows their partisan-bias
+#' specification: co-partisanship, a pooled democratic violation, their
+#' interaction, and the respondent's own ratings of the two policy positions.
+#' The last four columns hold those features and `scandal` flags the matchups
+#' that model drops; [gs2020_ratings] holds the ratings themselves.
+#'
+#' @format A data frame with 41,314 rows (20,657 matchups x 2 profiles) and 65
 #'   columns:
 #' \describe{
 #'   \item{respondent, task, profile}{Identifiers. `task` numbers a
@@ -63,6 +69,19 @@
 #'     liberal), raw party ID (-3 = strong Democrat to 3 = strong Republican,
 #'     0 = pure independent) and the survey weight. Used for subgroups, not
 #'     as model inputs.}
+#'   \item{scandal}{1 if either candidate's conduct is one of the two
+#'     scandals (`v_*`), on both rows of the matchup. The partisan-bias model
+#'     drops these matchups (two per respondent).}
+#'   \item{diff_violation, diff_copartisan_violation, diff_economic_rating_sq,
+#'     diff_social_rating_sq}{Partisan-bias features, candidate 1 minus
+#'     candidate 2 (zeros on profile 2 rows, as for the other contrasts): a
+#'     democratic violation (any of
+#'     the seven `u_*` codes), a violation by a co-partisan candidate, and the
+#'     squared rating the respondent gave the candidate's economic and social
+#'     position (0-100, divided by 100) minus one. The two rating features are
+#'     `NA` (on both rows) for the 18 respondents without all 16 ratings. With
+#'     `diff_respParty` they are the five features of Graham and Svolik's
+#'     partisan-bias model (their replication script `structural.R`).}
 #' }
 #' @source Graham, Matthew H. and Milan W. Svolik. 2020. "Democracy
 #'   in America? Partisanship, Polarization, and the Robustness of
@@ -78,6 +97,34 @@
 #' # Share of matchups whose candidate 1 was shown on the right
 #' mean(gs2020$on_left[gs2020$profile == 1] == 0)
 "gs2020"
+
+#' Graham and Svolik (2020): respondents' ratings of the policy positions
+#'
+#' One row per respondent of [gs2020]: party with leaners and the respondent's
+#' ratings of the 16 policy positions a candidate could take. Graham and
+#' Svolik's partisan-bias model scores each candidate's economic and social
+#' position by the respondent's own rating, so the model's design law
+#' ([sc_data()] with `design = "gs_pooled"`) needs these ratings to code
+#' simulated matchups.
+#'
+#' @format A data frame with 1,605 rows and 18 columns:
+#' \describe{
+#'   \item{respondent}{Respondent id, as in [gs2020].}
+#'   \item{pid_lean}{`"D"`, `"R"` or `"I"`: party with leaners (pure
+#'     independents `"I"`), the same as the sign of `pid7` in [gs2020].}
+#'   \item{E1, E2, E3, E4, T1, T2, T3, T4, I1, I2, I3, I4, M1, M2, M3, M4}{The
+#'     respondent's ratings (0-100) of the four positions (1-4) in each of four
+#'     issues: `E` and `T` economic (the economic issue a matchup shows depends
+#'     on its issue area), `I` and `M` social. 1,587 respondents rated all 16;
+#'     the others have `NA`s.}
+#' }
+#' @source As [gs2020]: the replication materials of Graham and Svolik (2020),
+#'   Harvard Dataverse \doi{10.7910/DVN/EEARKA} (CC BY 4.0).
+#' @seealso [sc_example_data()] with `"gs_pooled"`.
+#' @examples
+#' head(gs2020_ratings)
+#' sum(stats::complete.cases(gs2020_ratings))
+"gs2020_ratings"
 
 #' Ballard-Rosa, Martin and Scheve (2017) tax-plan conjoint
 #'

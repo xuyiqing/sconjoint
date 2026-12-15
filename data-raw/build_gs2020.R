@@ -37,7 +37,7 @@ options(stringsAsFactors = FALSE, warn = 1)
 
 raw_dir <- Sys.getenv(
   "SCONJOINT_GS_RAW",
-  file.path("~", "Dropbox", "Research_Hub", "Projects", "ConjointStructural",
+  file.path("~", "Dropbox", "Research_Hub", "Projects", "1-causal", "sconjoint",
             "data", "replication_materials_graham_svolik_2020", "data"))
 raw_dir <- normalizePath(raw_dir, mustWork = TRUE)
 read_csv <- function(f) as.data.frame(data.table::fread(file.path(raw_dir, f),
@@ -133,17 +133,53 @@ Z <- cbind(scale(as.matrix(gs[, c("z_ideo", "z_pid7", "z_trump", "z_age",
 attr(Z, "scaled:center") <- NULL; attr(Z, "scaled:scale") <- NULL
 stopifnot(ncol(Z) == 22L, !anyNA(Z))
 
+# --- Partisan-bias features (added 2026-12-15, sconjoint 0.5.0) ---------------
+# The paper's v4 GS model follows Graham and Svolik's partisan-bias specification
+# (replication scripts/structural.R, lines 53-83 and 261-268): co-partisanship
+# (diff_respParty, above), a pooled democratic violation (any of the seven
+# undemocratic positions, dem_type "u"), co-partisan x violation, and squared
+# self-rated economic and social policy desirability minus one (each candidate's
+# position rated by the respondent, ratings / 100). Candidate 1 minus candidate 2,
+# like the diff_ columns. The two scandal positions (dem_type "v") are not in the
+# specification: `scandal` flags those matchups, which the model drops. A
+# respondent without all 16 ratings gets NA in the two rating features
+# (sc_example_data("gs_pooled") keeps the 1,587 with complete ratings).
+RATE <- unlist(lapply(c("E", "T", "I", "M"), function(a) paste0(a, 1:4)))
+stopifnot(all(c("pid_lean", "c_party", "o_party", "c_dem_type", "o_dem_type",
+                "c_p1_rate", "o_p1_rate", "c_p2_rate", "o_p2_rate", RATE) %in% names(gs)))
+cp <- as.numeric(gs$c_party == gs$pid_lean); op <- as.numeric(gs$o_party == gs$pid_lean)
+v <- as.numeric(gs$c_dem_type == "u"); ov <- as.numeric(gs$o_dem_type == "u")
+stopifnot(max(abs((cp - op) - gs$diff_respParty)) == 0)
+PB <- cbind(diff_violation = v - ov,
+            diff_copartisan_violation = cp * v - op * ov,
+            diff_economic_rating_sq = (gs$c_p1_rate^2 - 1) - (gs$o_p1_rate^2 - 1),
+            diff_social_rating_sq = (gs$c_p2_rate^2 - 1) - (gs$o_p2_rate^2 - 1))
+complete_ratings <- stats::complete.cases(gs[, RATE])
+PB[!complete_ratings, c("diff_economic_rating_sq", "diff_social_rating_sq")] <- NA_real_
+scandal <- as.integer(gs$c_dem_type == "v" | gs$o_dem_type == "v")
+stopifnot(!anyNA(PB[complete_ratings, ]), !anyNA(scandal))
+
+# One row per respondent: party with leaners and the 16 policy ratings (0-100;
+# E economic and T taxes, I immigration and M marijuana; level 1-4 per area).
+r1 <- gs[!duplicated(gs$id), ]
+gs2020_ratings <- data.frame(respondent = sprintf("%06d", r1$id), pid_lean = as.character(r1$pid_lean),
+                             r1[, RATE], check.names = FALSE)
+rownames(gs2020_ratings) <- NULL
+stopifnot(nrow(gs2020_ratings) == 1605L, all(gs2020_ratings$pid_lean %in% c("D", "R", "I")),
+          identical(ifelse(r1$pid7 < 0, "D", ifelse(r1$pid7 > 0, "R", "I")), gs2020_ratings$pid_lean))
+
 # --- Long format: two rows per matchup ----------------------------------------
 resp <- sprintf("%06d", gs$id)
 task <- ave(seq_len(nrow(gs)), gs$id, FUN = seq_along)   # 1..T in file order
 meta <- data.frame(ideo7 = unname(ideo_map[gs$ideo]), pid7 = as.numeric(gs$pid7),
                    weight = as.numeric(gs$weight))
 zeros <- DeltaX; zeros[] <- 0
+pzeros <- PB; pzeros[] <- 0; pzeros[!complete_ratings, c("diff_economic_rating_sq", "diff_social_rating_sq")] <- NA_real_
 long <- rbind(
   data.frame(respondent = resp, task = task, profile = 1L, choice = as.integer(Y),
-             on_left = on_left, DeltaX, Z, meta, check.names = FALSE),
+             on_left = on_left, DeltaX, Z, meta, scandal = scandal, PB, check.names = FALSE),
   data.frame(respondent = resp, task = task, profile = 2L, choice = as.integer(1L - Y),
-             on_left = 1L - on_left, zeros, Z, meta, check.names = FALSE))
+             on_left = 1L - on_left, zeros, Z, meta, scandal = scandal, pzeros, check.names = FALSE))
 long <- long[order(long$respondent, long$task, long$profile), ]
 rownames(long) <- NULL
 gs2020 <- long
@@ -153,7 +189,7 @@ old_file <- file.path("data", "gs2020.rda")
 if (file.exists(old_file)) {
   e <- new.env(); load(old_file, envir = e); old <- e$gs2020
   shared <- setdiff(names(old), "on_left")
-  stopifnot(nrow(old) == nrow(gs2020), identical(setdiff(names(gs2020), "on_left"), shared))
+  stopifnot(nrow(old) == nrow(gs2020), all(shared %in% names(gs2020)))
   for (v in shared) {
     a <- gs2020[[v]]; b <- old[[v]]
     ok <- if (is.numeric(a)) isTRUE(max(abs(a - b)) == 0) else identical(a, b)
@@ -166,3 +202,6 @@ message(sprintf("gs2020: %d rows, %d respondents, %d matchups; candidate 1 on th
                 nrow(gs2020), length(unique(gs2020$respondent)), nrow(gs2020) / 2,
                 sum(on_left == 0L)))
 save(gs2020, file = file.path("data", "gs2020.rda"), compress = "bzip2")
+save(gs2020_ratings, file = file.path("data", "gs2020_ratings.rda"), compress = "bzip2")
+message(sprintf("gs2020_ratings: %d respondents, %d with all 16 ratings.", nrow(gs2020_ratings),
+                sum(stats::complete.cases(gs2020_ratings[, RATE]))))
