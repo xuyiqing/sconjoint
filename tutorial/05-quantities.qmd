@@ -2,8 +2,8 @@
 
 This chapter lists every target constructor, what it estimates, and its interval rule. Both
 `sc_ame_switch()` and the information behind every standard error average over the experiment's
-randomization, so both need the design. The package knows the two applications' designs (`"gs"`
-and `"br"`), and `sc_design()` handles designs that draw each attribute on its own, as in
+randomization, so both need the design. The package knows the applications' designs (`"gs_pooled"`,
+`"gs"` and `"br"`), and `sc_design()` handles designs that draw each attribute on its own, as in
 @sec-quickstart.
 
 The examples throughout the chapter use the package's toy fit---40 simulated respondents under the
@@ -41,9 +41,9 @@ positive weight, and the output column `n` counts them.
 | `sc_share(name, c, w)` | The share of respondents whose utility difference is positive. With `c` the sum of a cost and a benefit, it is the compensation share | share | log-odds, after a bounded update |
 | `sc_ratio(name, num, den, sign = -1)` | `sign` times the ratio of two means, such as a cost in units of a benefit | derived | Wald, delta method |
 | `sc_difference(name, a, b)` | The difference of two means, such as the same contrast in two subgroups | derived | Wald, delta method |
-| `sc_contest(name, D, coef, w)` | The expected share choosing profile A over profile B in a specified matchup, with position effects set to zero | choice | log-odds |
+| `sc_contest(name, D, coef, w)` | The expected share choosing profile A over profile B in a specified matchup, with position effects set to zero; `D` can also be a list with one matrix per respondent | choice | log-odds |
 | `sc_ame_switch(name, attr, level, ref, ...)` | The average change in a profile's choice probability when one attribute switches from `ref` to `level`, over the design's contexts | ame | Wald |
-| `sc_ame_rows(name, D, coef, side, w)` | A weighted sum of choice probabilities over explicit contest rows. With $\pm 1/R$ coefficients, it is an AME over a given set of contexts | ame | Wald |
+| `sc_ame_rows(name, D, coef, side, w)` | A weighted sum of choice probabilities over explicit contest rows. With $\pm 1/R$ coefficients, it is an AME over a given set of contexts; `D` can also be a list with one matrix per respondent | ame | Wald |
 | `sc_importance(groups, menus, ...)` | Each attribute's share of a respondent's utility variation over its menu of levels, averaged over respondents | importance | none (point estimates) |
 | `sc_decisiveness(groups, pairs, ...)` | How often exchanging two levels of one attribute between the profiles of a recorded task would reverse the choice | decisiveness | log-odds |
 | `sc_br_revenue_contrast(bracket, high, low, profiles)` | Not a target: the contrast for a tax-rate change in the BR design, with displayed revenue following the experiment's rule | | |
@@ -79,9 +79,8 @@ of three rules:
   missing.
 - **None** is used for importance shares, which are reported as point estimates only.
 
-Even with a log-odds interval, when a share lies near 0 or 1, its interval can still span almost
-all of $[0, 1]$ and carry no information, as happens for the share favoring a candidate who
-prosecutes journalists (@sec-gs).
+Even with a log-odds interval, when a share lies near 0 or 1, its interval can still span most of
+$[0, 1]$ and carry little information (@sec-inference).
 
 ## Bounded updates
 

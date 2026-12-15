@@ -42,7 +42,8 @@ Three datasets ship with the package:
   parameters that generated the choices, each respondent's true tastes, and the population values
   the estimates should recover. The simulated dataset needs no saved fits: @sec-quickstart fits the
   model to it live and compares every estimate with the truth.
-- `gs2020`: the democracy experiment of @graham2020democracy, analyzed in @sec-gs.
+- `gs2020`: the democracy experiment of @graham2020democracy, analyzed in @sec-gs. Its companion
+  `gs2020_ratings` holds each respondent's ratings of the candidates' policy positions.
 - `br2017`: the tax-plan experiment of @ballard2017structure, analyzed in @sec-br.
 
 `sc_example_data()` converts `gs2020` and `br2017` into the paper's model inputs.
@@ -50,7 +51,7 @@ Three datasets ship with the package:
 ```{r}
 #| label: data-list
 d <- data(package = "sconjoint")$results[, c("Item", "Title")]
-d[match(c("simconjoint", "simconjoint_truth", "gs2020", "br2017"), d[, "Item"]), ]
+d[match(c("simconjoint", "simconjoint_truth", "gs2020", "gs2020_ratings", "br2017"), d[, "Item"]), ]
 ```
 
 ## Saved fits
@@ -59,50 +60,62 @@ Fitting the model at the paper's settings takes hours, with most of that time sp
 held-out respondent's information (@sec-inference) rather than training the network. The paper's
 fold states are therefore saved in two files:
 
-| File | Application | Taste factors | Size |
+| File | Application | Taste factors by fold | Size |
 |---|---|---|---|
-| `gs_q3.rds` | Graham and Svolik (2020) | 3 | 42,951,896 bytes |
-| `br_q4.rds` | Ballard-Rosa, Martin and Scheve (2017) | 4 | 20,506,732 bytes |
+| `gs_pooled.rds` | Graham and Svolik (2020) | 3, 4, 4, 4, 4 | 2,197,636 bytes |
+| `br_selected.rds` | Ballard-Rosa, Martin and Scheve (2017) | 5, 5, 4, 4, 2 | 20,598,272 bytes |
 
 The checksums for these files are:
 
-- `gs_q3.rds`: MD5 `17d0f2efa2ecf7c4b2ce3b01991a893b`; SHA-256
-  `82ec4e8005d2979f8352d65d3104ea6d503542be005ed1c352658819af845731`.
-- `br_q4.rds`: MD5 `6293fd6938d20477369b4f583c986a43`; SHA-256
-  `0aa879eadc4ed744ec508dd26fc7a85521326c3f8f8d107c03dd56e8fd245faa`.
+- `gs_pooled.rds`: MD5 `478232155562d104624268c0f0a4f939`; SHA-256
+  `af2575552636126078e8450cf2bac855a5e1783de6beeac5bc6168c14a9ce818`.
+- `br_selected.rds`: MD5 `7a6cab7ea7376259d1bf7aaf4a8a475b`; SHA-256
+  `f455378a8502907ce341e233fb6fdaf85074c853580695ab8b47bff4b6f0a676`.
 
 Each file covers the five folds, storing what `sc_estimate()` needs for each fold along with that fold's
-network and covariate scaling. It also holds the respondent ids, groups, fold assignments, and the
-validation respondents used to stop training early, together with a checksum of its contents that
-`sc_load()` verifies.
+network and covariate scaling. It also holds the respondent ids, groups, fold assignments, the
+validation respondents used to stop training early, and the table of validation losses that chose
+each fold's number of taste factors, together with a checksum of its contents that `sc_load()`
+verifies.
 
 Because the files are too large for the package, they are published with the GitHub release
-[`fits-2026-11`](https://github.com/xuyiqing/sconjoint/releases/tag/fits-2026-11). The code below
+[`fits-2026-12`](https://github.com/xuyiqing/sconjoint/releases/tag/fits-2026-12). The code below
 downloads both files into a folder `fits` and checks their MD5 checksums:
 
 ```{r}
 #| label: fits-download
 #| eval: false
-base <- "https://github.com/xuyiqing/sconjoint/releases/download/fits-2026-11"
-files <- c("gs_q3.rds", "br_q4.rds")
-md5 <- c("17d0f2efa2ecf7c4b2ce3b01991a893b", "6293fd6938d20477369b4f583c986a43")
+base <- "https://github.com/xuyiqing/sconjoint/releases/download/fits-2026-12"
+files <- c("gs_pooled.rds", "br_selected.rds")
+md5 <- c("478232155562d104624268c0f0a4f939", "7a6cab7ea7376259d1bf7aaf4a8a475b")
 dir.create("fits", showWarnings = FALSE)
 options(timeout = max(600, getOption("timeout")))
 for (f in files) download.file(file.path(base, f), file.path("fits", f), mode = "wb")
 unname(tools::md5sum(file.path("fits", files))) == md5   # both TRUE
 ```
 
-**Provenance.** These files hold the paper's fits at the selected rank, trained on 14 November 2026
-at package revision `1f7567a` in the repository's history. They were trained on the paper's inputs
---- which `sc_example_data()` rebuilds exactly from the bundled data --- using the fold assignments
-and validation respondents stored in each file. On 25 November 2026, each application's fold states
-and fit files were packed into a single file with `sc_save()` under package version 0.4.0.9000.
-Checks on the packed files confirmed that `sc_load()` returns fold states identical to the
-originals and that each fold's stored network reproduces its stored mean tastes exactly.
+**Provenance.** Both files hold the paper's fits, with the number of taste factors chosen inside
+each training fold. All networks were trained at package revision `1f7567a` in the repository's
+history, on the paper's inputs --- which `sc_example_data()` rebuilds exactly from the bundled
+data --- using the fold assignments and validation respondents stored in each file.
 
-Each file records that version and revision as `package_version` and `fit_sha`. Because those
-records describe the archived fits, they remain fixed, and later package versions read the files
-unchanged.
+- `gs_pooled.rds` holds the partisan-bias fit of 14 December 2026. Its fold states are the
+  originals. The file also stores each fold's network, for predictions for new respondents;
+  rebuilding the networks on another computer reproduced the stored mean tastes to within
+  2 × 10^-6^, and each fold records that difference as `network_mu_error` in its diagnostics.
+- `br_selected.rds` combines the fits of 14 November 2026 at the chosen number of factors, with
+  the information of folds 1, 2, and 5 computed on 6 December 2026. Each fold's stored network
+  reproduces its stored mean tastes exactly.
+
+On 15 December 2026, each application's fold states and fit files were packed into a single file with
+`sc_save()` under package version 0.5.0. With these files, `sc_estimate()` reproduces the paper's
+estimates, standard errors, and intervals. Each file records that version and revision as
+`package_version` and `fit_sha`. Because those records describe the archived fits, they remain
+fixed, and later package versions read the files unchanged.
+
+The earlier fits at one number of taste factors for all folds, `gs_q3.rds` (the earlier 30-feature
+specification) and `br_q4.rds`, remain available with the release
+[`fits-2026-11`](https://github.com/xuyiqing/sconjoint/releases/tag/fits-2026-11).
 
 @sec-gs, @sec-br, @sec-inference, and @sec-respondents read the saved files from the folder
 specified in the `sconjoint.fits` option, which defaults to `fits` in the working directory. To use
@@ -117,17 +130,17 @@ options(sconjoint.fits = "~/Downloads/sconjoint-fits")
 Because each chapter runs in its own R session, place that line in an `.Rprofile` file in the
 book's folder when rendering the book with the fits stored elsewhere.
 
-The code below checks that both files are present and loads `gs_q3.rds`:
+The code below checks that both files are present and loads `gs_pooled.rds`:
 
 ```{r}
 #| label: fits-check
 fits <- getOption("sconjoint.fits", "fits")
-file.exists(file.path(fits, c("gs_q3.rds", "br_q4.rds")))
-gs <- sc_load(file.path(fits, "gs_q3.rds"))
+file.exists(file.path(fits, c("gs_pooled.rds", "br_selected.rds")))
+gs <- sc_load(file.path(fits, "gs_pooled.rds"))
 gs
 ```
 
-The printout reports the number of taste factors (the rank $q$); the counts of folds, respondents,
+The printout reports the number of taste factors in each fold (the rank $q$); the counts of folds, respondents,
 and coded features; and the integration settings used for the information and the scores. If the
 file is missing, `sc_load()` returns `NULL` with a message; if the checksum does not match, it
 stops.

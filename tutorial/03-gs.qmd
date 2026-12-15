@@ -3,16 +3,18 @@
 @graham2020democracy ask whether voters punish candidates who violate democratic principles when
 party and policy favor them. In their experiment, each respondent chose sixteen times between two
 hypothetical state legislative candidates who varied in party, economic and social policy,
-governance practices, democratic violations, scandals, and personal traits. The analysis keeps up
-to thirteen of these choices. This chapter reproduces the paper's results from the saved fit.
+democratic conduct, and personal traits. Following their partisan-bias specification, the paper
+pools the seven democratic violations into a single feature and lets its penalty differ between a
+co-partisan and an opponent, while policy enters through each respondent's own ratings of the
+candidates' positions. This chapter reproduces the paper's results from the saved fit.
 
 ```{r}
 #| label: gs-setup
 #| cache: false
 library(sconjoint)
 fits <- getOption("sconjoint.fits", "fits")
-gs <- sc_load(file.path(fits, "gs_q3.rds"))
-if (is.null(gs)) stop("This chapter needs the saved fit gs_q3.rds; see the installation chapter.")
+gs <- sc_load(file.path(fits, "gs_pooled.rds"))
+if (is.null(gs)) stop("This chapter needs the saved fit gs_pooled.rds; see the installation chapter.")
 ```
 
 ```{r}
@@ -22,10 +24,9 @@ if (is.null(gs)) stop("This chapter needs the saved fit gs_q3.rds; see the insta
 knitr::opts_chunk$set(dev.args = list(pointsize = 11))
 ```
 
-The chunk below loads the book's `_figs-helpers.R`. It sets `cores`, the number of processes that
-`sc_estimate(cores = )` uses to estimate independent targets in parallel, giving the same results
-as one process. It also defines `pick()`, which selects rows by name. The figures come from the
-package's plot functions (@sec-plots).
+The next chunk loads the book's helper script `_figs-helpers.R`. It sets `cores` so `sc_estimate()`
+can estimate independent targets in parallel without changing the results, and it defines `pick()`
+to select rows by name. All figures in this chapter use the package's plot functions (@sec-plots).
 
 ```{r}
 #| label: gs-helpers
@@ -35,201 +36,191 @@ package's plot functions (@sec-plots).
 
 ## Data and fit
 
-Calling `sc_example_data("gs")` constructs the paper's inputs from the bundled `gs2020` data:
-1,605 respondents, 20,657 matchups, and 30 coded features, with `y = 1` indicating that the left
-candidate was chosen. Alongside the choices and features, the object holds the sixteen respondent
-characteristics that were measured before the tasks and enter the network, the paper's five folds
-together with each fold's validation respondents (used to stop training early), and the grouping
-variables.
+Calling `sc_example_data("gs_pooled")` builds the paper's inputs from the bundled `gs2020` and
+`gs2020_ratings` datasets. The model has five coded features:
+
+- `diff_respParty`: whether the candidate is a co-partisan of the respondent;
+- `diff_violation`: whether the candidate commits one of the seven democratic violations;
+- `diff_copartisan_violation`: whether a co-partisan commits the violation;
+- `diff_economic_rating_sq` and `diff_social_rating_sq`: the respondent's ratings (0 to 100) of
+  the candidate's economic and social positions, each divided by 100 and squared.
+
+Graham and Svolik's data keep up to thirteen of each respondent's sixteen choices. The sample here
+keeps the 1,587 respondents who rated all sixteen policy positions and drops the two tasks with a
+scandal, leaving 17,284 choices (up to eleven per respondent).
 
 ```{r}
 #| label: gs-data
-x <- sc_example_data("gs")
+x <- sc_example_data("gs_pooled")
 x
-head(x$groups)
+head(x$groups[, 1:8])
 ```
 
-The grouping variables are party ID (`pid7`, running from -3 for strong Democrat to 3 for strong
-Republican), party (`party`, with leaners counted as partisans), self-described ideology
-(`ideology`, covering all respondents), and an indicator (`PL`) equal to 1 for the 1,377 partisans
-and leaners. For the remaining 228 pure independents, the co-partisan feature is always zero and
-their choices say nothing about that taste, so quantities about party use `w = "PL"`.
+The `groups` table stores respondent-level variables: party ID (`pid7`, from -3 for strong Democrat
+to 3 for strong Republican), party (`party`, counting leaners as partisans), self-described
+ideology (`ideology`), an indicator (`PL`) equal to 1 for the 1,364 partisans and leaners, and the
+sixteen policy ratings (`E1` to `M4`). For the 223 pure independents, the co-partisan features are
+always zero, so their choices carry no information about party-related tastes. Any quantity
+involving party therefore restricts the sample with `w = "PL"`.
 
-To select the number of taste factors, the paper fitted models with one to four factors and chose
-three. Because the defaults of `sc_fit()` and `sc_states()` match the paper's settings, the code
-below reproduces the saved fit. Running it takes several hours, so the chunk is not evaluated here.
+The number of taste factors is chosen inside each training fold before the held-out respondents
+enter estimation. Within each fold, `sc_fit()` fits models with one to four taste factors on the
+same training and validation respondents and keeps the number with the smallest validation loss.
+Because fitting takes several hours, the chunk below is not evaluated here.
 
 ```{r}
 #| label: gs-fit
 #| eval: false
-fit_q <- lapply(1:4, function(q) sc_fit(x, q = q))   # five folds at each rank
-sc_select_rank(fit_q)
-gs <- sc_states(fit_q[[3]])                           # q = 3; M = 300 designs, 4 responses each
-sc_save(gs, file.path(fits, "gs_q3.rds"))
+fit <- sc_fit(x, q = 1:4)       # five folds, four candidates each
+gs <- sc_states(fit)             # M = 300 designs, 4 responses each
+sc_save(gs, file.path(fits, "gs_pooled.rds"))
 ```
 
-Each candidate number of factors (rank) is scored by the average log probability it assigns to a
-held-out respondent's whole sequence of choices --- its held-out log score. Calling
-`sc_select_rank()` gives the paper's rank table:
+The saved fit stores the fold-by-fold selection table:
 
-| Taste factors | Held-out log score | Gain over $q - 1$ | Paired $z$ |
-|---|---|---|---|
-| 1 | -7.797 | | |
-| 2 | -7.772 | 0.0249 | 2.19 |
-| 3 (selected) | -7.739 | 0.0329 | 2.99 |
-| 4 | -7.742 | -0.0029 | -0.47 |
+```{r}
+#| label: gs-selection
+gs$fits$selection
+```
 
-Because adding a fourth factor does not improve the held-out log score, the rule stops at $q = 3$.
+Four folds chose four taste factors and one chose three. Each held-out respondent's estimates come
+from the fit of their own fold.
 
-## Mean tastes
+## Mean tastes and preference shares
 
-To estimate the average utility of a single coded feature on the logit scale, the package provides
-`sc_mean()`. Following the grouping convention above, the co-partisan mean averages over partisans
-and leaners while all other feature means average over all respondents.
+The paper reports three preferences:
+
+- the taste for a co-partisan candidate who does not violate (`diff_respParty`), among partisans
+  and leaners;
+- the taste for a violation by an opponent (`diff_violation`), among all respondents;
+- the taste for a violation by a co-partisan (`diff_violation` plus `diff_copartisan_violation`),
+  among partisans and leaners.
+
+For each contrast, `sc_mean()` estimates the average taste on the logit scale and `sc_share()`
+estimates the preference share, the fraction of respondents with a positive taste.
 
 ```{r}
 #| label: gs-means
 fn <- gs$data$data$feature_names
-w_of <- function(f) if (f == "diff_respParty") "PL" else NULL
-means <- sc_estimate(gs, lapply(fn, function(f) sc_mean(f, f, w = w_of(f))))
-labels <- c("Co-partisan", "Economic policy (+1)", "Social policy (+1)",
-            "Committee structure", "Legislative staffing", "Legislative procedure",
-            "Program evaluation", "Record-keeping", "Legislative schedule",
-            "Ban protests", "Ignore courts", "Executive orders", "Gerrymander (2 seats)",
-            "Gerrymander (10 seats)", "Prosecute journalists", "Close polling stations",
-            "Extramarital affair", "Underpaid taxes", "Female", "Asian", "Black", "Hispanic",
-            "Farmer", "Lawyer", "Legislative staffer", "Police officer", "Army veteran",
-            "Navy veteran", "Small business owner", "Teacher")
-means[c(1:3, 10:18), ]
+e <- function(f) as.numeric(fn == f)
+contrast <- list(copartisan = e("diff_respParty"),
+                 violation = e("diff_violation"),
+                 violation.copartisan = e("diff_violation") + e("diff_copartisan_violation"))
+w_of <- c(copartisan = "PL", violation = NA, violation.copartisan = "PL")
+w <- function(k) if (is.na(w_of[[k]])) NULL else w_of[[k]]
+means <- sc_estimate(gs, lapply(names(contrast), function(k) sc_mean(k, contrast[[k]], w = w(k))))
+shares <- sc_estimate(gs, lapply(names(contrast), function(k) sc_share(k, contrast[[k]], w = w(k))),
+                      cores = cores)
+print(means, digits = 3)
+print(shares, digits = 3)
 ```
 
-Among partisans and leaners, a co-partisan gains 0.81 units of utility on average, while each step
-toward the conservative end of economic policy costs 0.24. Conduct is measured against the generic
-reference position, a candidate who supports an elected oversight board. Against that baseline, the
-seven violations (`u_`) have mean utilities running from -0.53 for a two-seat gerrymander to -0.90
-for prosecuting journalists, and the two scandals (`v_`) average -0.94 for an affair and -1.18 for
-underpaid taxes.
+Among partisans and leaners, an estimated 81.0% prefer a co-partisan when neither candidate
+violates (95% interval 77.1% to 84.4%). On average, a violation by an opponent lowers utility by
+1.00, while a violation by a co-partisan lowers it by 0.49, about half as much. Few respondents
+favor either violation: 10.5% for an opponent's violation and 8.3% for a co-partisan's.
 
-In the table above, `plug_in` reports the cross-fitted value before the one-step correction
+In both output tables, `plug_in` reports the cross-fitted value before the one-step correction
 (@sec-inference).
-
-## Preference shares
-
-To estimate the share of respondents with a positive taste for a contrast, `sc_share()` averages
-over each respondent's fitted normal law. The main figure reports these shares for party, the two
-policy scales, the seven violations, and the two scandals. Each share requires a separate
-refinement that keeps the estimate between 0 and 1 --- a bounded update (@sec-quantities). Because
-each update takes about 15 seconds, they are run in parallel.
-
-```{r}
-#| label: gs-shares
-fig_features <- fn[c(1:3, 10:18)]
-shares <- sc_estimate(gs, lapply(fig_features, function(f) sc_share(f, f, w = w_of(f))), cores = cores)
-print(shares, digits = 4)
-```
-
-An estimated 82.5% of partisans and leaners prefer a co-partisan (95% interval 79.7% to 84.9%). By
-contrast, the shares favoring a violation are near zero and imprecise: 7.3% for closing polling
-stations (interval 2.0% to 23.4%) and 0.2% for prosecuting journalists (interval 0 to 1). Those
-wide intervals arise because such a share depends on the spread of the taste, and since each
-respondent saw each violation once, that spread is itself estimated with little precision.
 
 ## Fitted distributions
 
-For a given feature, `sc_fitted_law()` returns each held-out respondent's normal law for that
-taste, combining the fitted mean with the spread implied by the taste factors. The population law
-is the mixture of those respondent-level laws.
+For a given contrast, `sc_fitted_law()` returns each held-out respondent's fitted law, a normal
+distribution combining the respondent's fitted mean with the spread implied by the taste factors.
+Mixing these respondent-level laws gives the population distribution.
 
 ```{r}
 #| label: gs-laws
-laws <- lapply(fn, function(f) sc_fitted_law(gs, f, w = w_of(f)))
-attr(laws[[1]], "summary")
-head(laws[[1]])
+laws <- lapply(names(contrast), function(k) sc_fitted_law(gs, contrast[[k]], w = w(k)))
+names(laws) <- names(contrast)
+attr(laws$copartisan, "summary")
 ```
-
-The figure below shows the fitted laws of all thirty tastes on one axis, grouped by attribute; the
-full inventory is retained in the replication materials.
 
 ```{r}
 #| label: fig-gs-distributions
-#| fig-cap: "Fitted tastes, by attribute"
-#| fig-width: 7.6
-#| fig-height: 13
-attribute <- c("Party", rep("Policy", 2), rep("Governance", 6), rep("Violations", 7),
-               rep("Scandals", 2), "Sex", rep("Race", 3), rep("Profession", 8))
-sc_plot_laws(laws, labels = labels, means = pick(means, fn), groups = attribute, height = 1.3,
-             bins = 300, outline = "line", xlim = c(-4, 4), xlab = "Taste (logit units)")
+#| fig-cap: "Fitted tastes"
+#| fig-width: 7
+#| fig-height: 3.2
+labels <- c(copartisan = "Co-partisan", violation = "Violation by an opponent",
+            violation.copartisan = "Violation by a co-partisan")
+sc_plot_laws(unname(laws), labels = unname(labels), means = pick(means, names(contrast)),
+             height = 1.3, bins = 300, outline = "line", xlim = c(-4, 4),
+             xlab = "Taste (logit units)")
 ```
 
-Each curve shows fitted values before the one-step correction, while its vertical line marks the
-corrected mean, so the two need not line up. All thirty tastes share one axis, and the reference
-levels are male, white, and business executive.
+Each curve in @fig-gs-distributions shows the fitted law before the one-step correction, while its
+vertical line marks the corrected mean, so the two need not line up.
 
 ## Effects on choices
 
-The model's counterpart to the AMCE is the average marginal effect (AME) of switching one attribute
-of a candidate, which `sc_ame_switch()` computes from the raw design attribute, the level, and the
-reference level (@sec-quantities). For party, the level is the respondent's own party (1 =
-Democrat, 2 = Republican) and the reference is the other party, leaving the switch undefined for
-pure independents. A policy AME switches from position 1 to 4 and divides by three to give the
-effect per point, while a conduct AME switches from the generic reference position (`g_boardElect`)
-to the violation.
+The model's counterpart to the AMCE is the average marginal effect (AME): the change in the
+probability that a candidate is chosen when one attribute changes. To match each AME to a
+design-based comparison, the paper averages over both screen positions and every pair of policy
+positions the experiment can show (two economic issues, two social issues, and four positions per
+candidate). Because these contexts depend on each respondent's own ratings, `sc_ame_rows()` takes
+one matrix of contests per respondent.
+
+Each contest row gives the coded feature difference between the focal candidate and the opponent.
+A row of zeros contributes one half on each screen side, so pairing zero rows with a coefficient
+adds a constant. For example, the co-partisan AME equals the probability of choosing a
+violation-free co-partisan over a violation-free opponent, minus one half.
 
 ```{r}
 #| label: gs-ames
-ame_target <- function(f) {
-  if (f == "diff_respParty") {
-    sc_ame_switch(f, "party",
-                  level = function(k) c(D = 1L, R = 2L, I = NA_integer_)[[k]],
-                  ref = function(k) c(D = 2L, R = 1L, I = NA_integer_)[[k]],
-                  design = "gs", w = "PL")
-  } else if (f %in% c("diff_p1_num", "diff_p2_num")) {
-    sc_ame_switch(f, sub("^diff_(p[12])_num$", "\\1", f), 4L, 1L, design = "gs", scale = 1 / 3)
-  } else {
-    sc_ame_switch(f, "dem", f, "g_boardElect", design = "gs")
-  }
+g <- gs$data$groups
+menu <- expand.grid(econ = c("E", "T"), social = c("I", "M"), ef = 1:4, eo = 1:4, sf = 1:4,
+                    so = 1:4, KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+rating <- (as.matrix(g[, paste0(rep(c("E", "T", "I", "M"), each = 4), 1:4)]) / 100)^2
+DE <- rating[, paste0(menu$econ, menu$ef)] - rating[, paste0(menu$econ, menu$eo)]
+DS <- rating[, paste0(menu$social, menu$sf)] - rating[, paste0(menu$social, menu$so)]
+nc <- nrow(menu)                                         # 1,024 policy contexts
+block <- function(i, c0, k) {      # party and conduct c0, every context, both sides, weight k
+  D <- cbind(matrix(c0, nc, 3, byrow = TRUE), DE[i, ], DS[i, ])
+  list(D = rbind(D, D), side = rep(c(1, -1), each = nc), coef = rep(k / (2 * nc), 2 * nc))
 }
-ames <- sc_estimate(gs, lapply(fig_features, ame_target), cores = cores)
-ames
+const <- function(k) list(D = matrix(0, 2, 5), side = c(1, -1), coef = c(k, k))
+stack <- function(parts) list(D = do.call(rbind, lapply(parts, `[[`, "D")),
+                              side = unlist(lapply(parts, `[[`, "side")),
+                              coef = unlist(lapply(parts, `[[`, "coef")))
+matched <- function(name, make, w) {
+  r <- lapply(seq_len(nrow(g)), make)
+  sc_ame_rows(name, lapply(r, function(z) `colnames<-`(z$D, fn)), coef = lapply(r, `[[`, "coef"),
+              side = lapply(r, `[[`, "side"), w = w, order = 63L)
+}
+# Columns: co-partisan, violation, co-partisan violation.
+p <- c(1, 0, 0); a <- c(0, 1, 0); b <- c(-1, 1, 0); cv <- c(1, 1, 1); f <- c(0, 1, 1)
+ames <- sc_estimate(gs, list(
+  matched("copartisan", function(i) stack(list(block(i, p, 1), const(-.5))), "PL"),
+  # partisans: the opponent's violation, against either candidate; pure independents: no party
+  matched("violation", function(i) if (g$PL[i] == 1)
+    stack(list(block(i, a, .5), block(i, b, .5), block(i, p, .5), const(-.75))) else
+    stack(list(block(i, a, 1), const(-.5))), NULL),
+  matched("violation.copartisan", function(i)
+    stack(list(block(i, cv, .5), block(i, f, .5), block(i, p, -.5), const(-.25))), "PL")),
+  cores = cores)
+print(ames, digits = 3)
 ```
 
-For comparison, the regression AMCEs are the coefficients of a linear regression of the choice on
-all 30 coded differences, fitted on all respondents for every feature other than party and on
-partisans and leaners for party.
+Changing a violation-free candidate from an opponent to a co-partisan raises support by 13.4
+percentage points. Adding a violation lowers an opponent's support by 14.9 percentage points and a
+co-partisan's by 8.5. Computed from the raw candidate attributes, the paper's design-based
+estimates of the same three effects are 13.8, -14.4, and -8.9 percentage points.
 
-```{r}
-#| label: gs-amce
-dat <- gs$data$data                                    # y: choices; d: coded differences
-partisan_rows <- rep(gs$data$groups$PL, dat$T) > 0
-amce_all <- coef(lm(dat$y ~ dat$d))[-1]
-amce_pl <- coef(lm(dat$y[partisan_rows] ~ dat$d[partisan_rows, ]))[-1]
-amce <- setNames(c(amce_pl[1], amce_all[-1]), fn)
-round(100 * amce[fig_features], 1)
-```
-
-Under the model, a co-partisan gains 14.0 percentage points of support and a candidate who
-prosecutes journalists loses 16.2, compared with regression AMCEs of 14.1 and -16.1.
-
-The main figure brings these summaries together: each feature's mean taste (A), its fitted
-distribution (B), the share with a positive taste (C), and its AME alongside the regression AMCE as
-a grey diamond (D).
+@fig-gs-preferences brings these summaries together: each preference's mean taste (Panel A), fitted
+distribution (Panel B), preference share (Panel C), and AME (Panel D).
 
 ```{r}
 #| label: fig-gs-preferences
 #| fig-cap: "Preferences and choice effects"
 #| fig-width: 9.2
-#| fig-height: 5.5
-lab <- setNames(labels, fn)
-sc_plot_preferences(means, setNames(laws, fn), shares, ames, labels = lab, reference = amce,
-                    order = fig_features, groups = setNames(attribute, fn)[fig_features],
-                    xlim = list(A = c(-1.55, 1.2), B = c(-4.6, 4.6), C = c(-6, 106), D = c(-26, 18)),
-                    # ticks off the panels' edges, so neighbouring labels do not touch
-                    ticks = list(A = c(-1, 0, 1), B = c(-4, 0, 4), D = c(-20, 0, 15)))
+#| fig-height: 2.6
+sc_plot_preferences(means, laws, shares, ames, labels = labels, order = names(contrast),
+                    xlim = list(A = c(-1.4, 1.1), B = c(-4.6, 4.6), C = c(-6, 106), D = c(-20, 18)),
+                    ticks = list(A = c(-1, 0, 1), B = c(-4, 0, 4), D = c(-15, 0, 15)))
 ```
 
-Panel B's curves show fitted values before the one-step correction, so their centers need not match
-Panel A; each curve is also scaled to the same height. In Panel C, a hollow point marks a share
-whose interval spans at least 95 points, and that interval is not drawn.
+As in @fig-gs-distributions, Panel B plots fitted laws before the one-step correction, so their
+centers need not match Panel A; each curve is also scaled to the same height.
 
 The same estimates can be formatted as a table with `sc_table()` (@sec-plots):
 
@@ -237,93 +228,78 @@ The same estimates can be formatted as a table with `sc_table()` (@sec-plots):
 #| label: gs-table
 #| results: asis
 sc_table("Mean utility" = means, "Share favoring" = shares, "Choice effect" = ames,
-         order = fig_features, labels = lab, format = "markdown", n = TRUE)
+         order = names(contrast), labels = labels, format = "markdown", n = TRUE)
 ```
 
 ## Compensation shares
 
-The share of respondents who prefer a co-partisan with a violation to an otherwise identical
-non-co-partisan at the generic reference position is the *compensation share*. In `sc_share()`,
-this contrast is the sum of the two features. The paper computes it for the seven violations among
-liberal, moderate, and conservative partisans and leaners, which requires 21 bounded updates.
+The *compensation share* is the fraction of respondents who prefer a co-partisan who commits a
+violation over an otherwise identical, violation-free opponent. In `sc_share()`, this contrast is
+the sum of the three party and conduct features. The paper computes it separately for liberal,
+moderate, and conservative partisans and leaners.
 
 ```{r}
 #| label: gs-comp
-g <- gs$data$groups
-violations <- grep("^diff_dem_code_u_", fn, value = TRUE)
-comp <- list()
-for (ideo in c("lib", "mod", "con")) for (f in violations)
-  comp[[length(comp) + 1]] <- sc_share(paste(ideo, f, sep = "."), c(f, "diff_respParty"),
-                                       w = as.numeric(g$ideology == ideo) * g$PL)
-comp_est <- sc_estimate(gs, comp, cores = cores)
-comp_est[grepl("journalists", comp_est$name), ]
+comp_contrast <- e("diff_respParty") + e("diff_violation") + e("diff_copartisan_violation")
+comp_est <- sc_estimate(gs, lapply(c(lib = "lib", mod = "mod", con = "con"), function(ideo)
+  sc_share(ideo, comp_contrast, w = as.numeric(g$ideology == ideo) * g$PL)), cores = cores)
+print(comp_est, digits = 3)
 ```
 
-Despite the large mean penalty for prosecuting journalists, an estimated 33.8% of liberal partisans
-and leaners and 59.6% of conservative ones prefer the co-partisan who does so.
+An estimated 59.7% of liberal partisans and leaners prefer the co-partisan who violates (95%
+interval 52.5% to 66.6%), compared with 69.9% of conservative partisans and leaners (63.5% to
+75.6%). Among moderates, the share is about one half.
 
 ```{r}
 #| label: fig-gs-compensation
 #| fig-cap: "Compensation shares"
-#| fig-width: 7.5
-#| fig-height: 4.4
-by_ideology <- function(ideo) {       # one group's rows, named by violation
-  z <- pick(comp_est, paste(ideo, violations, sep = ".")); z$name <- violations; z
-}
-sc_plot_estimates(Liberal = by_ideology("lib"), Moderate = by_ideology("mod"),
-                  Conservative = by_ideology("con"), labels = lab, scale = 100, xlim = c(0, 100),
-                  xlab = "Share preferring co-partisan despite violation (%)",
-                  main = "Party advantage offsets the violation")
+#| fig-width: 6.5
+#| fig-height: 2.2
+sc_plot_estimates(comp_est, labels = c(lib = "Liberal", mod = "Moderate", con = "Conservative"),
+                  order = c("lib", "mod", "con"), scale = 100, xlim = c(0, 100),
+                  xlab = "Share preferring the co-partisan despite the violation (%)")
 ```
 
-In the figure, points show bounded estimates and bars show 95% log-odds intervals.
-
-To express the mean prosecution penalty in units of the mean partisan gain, `sc_ratio()` returns
-$-\tau_j / \tau_p$ with a delta-method standard error, where $\tau_j$ is the mean taste for
-prosecuting journalists and $\tau_p$ is the mean co-partisan taste.
-
-```{r}
-#| label: gs-ratio
-price <- sc_ratio("journalists penalty / co-partisan gain",
-                  sc_mean("journalists, partisans", "diff_dem_code_u_journalists", w = "PL"),
-                  sc_mean("co-partisan", "diff_respParty", w = "PL"))
-sc_estimate(gs, price)
-```
-
-The estimated ratio is 1.14 (95% interval 0.91 to 1.37), indicating that on average the two are of
-similar size.
+In @fig-gs-compensation, points show bounded estimates and bars show 95% log-odds intervals.
 
 ## Candidate contests
 
-To estimate the expected share choosing the first candidate in a specified matchup, `sc_contest()`
-takes the coded difference between the two candidates as its contrast, sets position effects to
-zero, and keeps the logistic noise in each choice (the task shocks). Following the paper, the code
-below pits a co-partisan --- either with a clean record or prosecuting journalists --- against an
-otherwise identical non-co-partisan at social-policy position 3. The co-partisan's social-policy
-position varies from 1 (most liberal) to 4 (most conservative), and each matchup is evaluated among
-liberal, moderate, and conservative partisans and leaners.
+To estimate a candidate's expected support in a given matchup, `sc_contest()` takes the coded
+feature difference between the two candidates, sets position effects to zero, and keeps the
+logistic noise in each choice (the task shocks).
+
+Following the paper, the code below pits a co-partisan (with or without a violation) against an
+opponent at social-policy position 3, holding economic policy equal. The co-partisan's social
+position runs from 1 (most liberal) to 4 (most conservative). Because the coded difference depends
+on each respondent's own ratings, `sc_contest()` takes one matrix per respondent with two equally
+weighted rows: one for immigration (`I`) and one for marijuana policy (`M`).
 
 ```{r}
 #| label: gs-contests
-e <- function(f) as.numeric(fn %in% f)
+contest_rows <- function(pos, violation) lapply(seq_len(nrow(g)), function(i) {
+  D <- t(sapply(c("I", "M"), function(a)
+    e("diff_respParty") + e("diff_social_rating_sq") *
+      ((g[[paste0(a, pos)]][i] / 100)^2 - (g[[paste0(a, "3")]][i] / 100)^2) +
+      if (violation) e("diff_violation") + e("diff_copartisan_violation") else 0))
+  colnames(D) <- fn; D
+})
 contests <- list()
-for (ideo in c("lib", "mod", "con")) for (violation in c("clean", "journalists")) for (pos in 1:4) {
-  d <- e("diff_respParty") + (pos - 3) * e("diff_p2_num")
-  if (violation == "journalists") d <- d + e("diff_dem_code_u_journalists")
-  contests[[length(contests) + 1]] <- sc_contest(paste(ideo, violation, pos, sep = "."), d,
-                                                 w = as.numeric(g$ideology == ideo) * g$PL)
-}
+for (ideo in c("lib", "mod", "con")) for (violation in c("clean", "violation")) for (pos in 1:4)
+  contests[[length(contests) + 1]] <- sc_contest(paste(ideo, violation, pos, sep = "."),
+                                                 contest_rows(pos, violation == "violation"),
+                                                 coef = c(.5, .5), w = as.numeric(g$ideology == ideo) * g$PL,
+                                                 order = 63L)
 contest_est <- sc_estimate(gs, contests)
 wide <- matrix(round(100 * contest_est$estimate, 1), ncol = 4, byrow = TRUE,
                dimnames = list(paste(rep(c("liberal", "moderate", "conservative"), each = 2),
-                                     c("clean", "journalists"), sep = ", "),
+                                     c("clean", "violation"), sep = ", "),
                                paste("position", 1:4)))
 wide
 ```
 
-At position 2, the co-partisan who prosecutes journalists receives an estimated 49.8% among liberal
-partisans and leaners and 52.1% among conservative ones, compared with 74.2% and 67.7% without the
-violation --- a cost of about 24 and 16 points. Because these vote shares include task shocks,
+At position 2, a violation lowers the co-partisan's expected support from 72.0% to 64.2% among
+liberal partisans and leaners and from 63.9% to 55.2% among conservative partisans and leaners,
+losses of about eight and nine percentage points. Because these vote shares include task shocks,
 they differ from the compensation shares.
 
 ```{r}
@@ -334,147 +310,116 @@ they differ from the compensation shares.
 layout(matrix(c(1, 2, 3, 4, 4, 4), 2, byrow = TRUE), heights = c(3, .35))
 for (ideo in c("lib", "mod", "con")) {
   row <- function(v) pick(contest_est, paste(ideo, v, 1:4, sep = "."))
-  sc_plot_lines("No violation" = row("clean"), "Prosecutes journalists" = row("journalists"),
+  sc_plot_lines("No violation" = row("clean"), "Violation" = row("violation"),
                 x = 1:4, scale = 100, xlab = "Social policy position",
                 ylab = if (ideo == "lib") "Expected vote share (%)" else "",
                 main = c(lib = "Liberal", mod = "Moderate", con = "Conservative")[[ideo]], legend = FALSE)
 }
 par(mar = rep(0, 4)); plot.new()
-legend("center", c("No violation", "Prosecutes journalists"), col = c(blue, red), lty = 1:2,
+legend("center", c("No violation", "Violation"), col = c(blue, red), lty = 1:2,
        lwd = 1.5, pch = 16, pt.cex = .7, bty = "n", horiz = TRUE, cex = .85)
 ```
 
-Shading gives pointwise 95% log-odds intervals.
+Shaded bands in @fig-gs-contests show pointwise 95% log-odds intervals.
 
 ## Attribute importance
 
-To measure each attribute's share of a respondent's utility variation over a stated menu of levels,
-`sc_importance()` is called on seven attributes from the paper: party; the two four-point policy
-scales; the fifteen governance, violation, and scandal codes grouped as one attribute; sex; race;
-and profession. Because a policy scale has a single column, its menu is specified as `matrix(1:4)`.
-The shares are evaluated separately for all partisans and leaners, Democrats, and Republicans
-(leaners included).
+An attribute's importance is its share of a respondent's utility variation as that attribute moves
+over its levels. Because the policy menus here are each respondent's own ratings of the four
+positions per issue, the paper computes importance directly from the fitted laws rather than
+calling `sc_importance()`.
 
-Within each group, the shares sum to one and come from a single joint bounded update taking about
-nine minutes per group. No intervals are reported because, in the paper's simulations, they cover less often
-than stated.
+For each partisan or leaner, the code below draws tastes from their fitted law and computes four
+variance components: party, the economic issue, the social issue, and democratic conduct. Party and
+democratic conduct are indicators with equal level weights, and half of their interaction's
+variance goes to each. The shares are averaged first over the four combinations of economic and
+social issues and then over respondents. Because importance is descriptive, no intervals are
+reported.
 
 ```{r}
 #| label: gs-importance
-attrs <- list(party = "diff_respParty", econ = "diff_p1_num", social = "diff_p2_num",
-              conduct = grep("^diff_dem_code_", fn, value = TRUE),
-              sex = grep("^diff_sex_", fn, value = TRUE),
-              race = grep("^diff_race_", fn, value = TRUE),
-              profession = grep("^diff_pro_", fn, value = TRUE))
-imp_groups <- list(All = "PL", Dem = function(g) g$party == "Dem", Rep = function(g) g$party == "Rep")
-imp <- sc_estimate(gs, lapply(names(imp_groups), function(k)
-  sc_importance(attrs, menus = list(econ = matrix(1:4), social = matrix(1:4)),
-                w = imp_groups[[k]], names = paste(k, names(attrs), sep = "."))), cores = cores)
-imp[, c("name", "estimate", "plug_in", "n", "status")]
+spread <- sapply(c("E", "T", "I", "M"), function(a) {     # variance over the four positions
+  z <- (as.matrix(g[, paste0(a, 1:4)]) / 100)^2
+  rowMeans((z - rowMeans(z))^2)
+})
+set.seed(20261215)
+imp_values <- matrix(NA_real_, nrow(g), 4, dimnames = list(NULL, c("party", "economic", "social", "democracy")))
+for (f in gs$folds) {
+  L <- as.matrix(f$th$loading)
+  B <- matrix(rnorm(65536 * ncol(L)), 65536) %*% t(L)     # draws around each respondent's mean
+  for (i in intersect(f$te, which(g$PL == 1))) {
+    beta <- sweep(B, 2, f$mu[i, ], "+")
+    half <- beta[, 3]^2 / 16                               # interaction variance, split in half
+    v_party <- (beta[, 1] + beta[, 3] / 2)^2 / 4 + half / 2
+    v_dem <- (beta[, 2] + beta[, 3] / 2)^2 / 4 + half / 2
+    acc <- 0
+    for (a in c("E", "T")) for (b in c("I", "M")) {
+      V <- cbind(v_party, beta[, 4]^2 * spread[i, a], beta[, 5]^2 * spread[i, b], v_dem)
+      acc <- acc + V / rowSums(V) / 4
+    }
+    imp_values[i, ] <- colMeans(acc)
+  }
+}
+imp <- sapply(c(All = "All", Dem = "Dem", Rep = "Rep"), function(p)
+  colMeans(imp_values[g$PL == 1 & (p == "All" | g$party == p), ]))
+round(100 * imp, 1)
 ```
 
-For display, the figure groups the components into four categories: policy (economic and social),
-party, governance and conduct, and background (sex, race, and profession).
-
-```{r}
-#| label: gs-importance-summary
-combine <- list(policy = c("econ", "social"), party = "party", governance = "conduct",
-                background = c("sex", "race", "profession"))
-imp_display <- sapply(names(imp_groups), function(k)
-  sapply(combine, function(a) sum(pick(imp, paste(k, a, sep = "."))$estimate)))
-round(100 * imp_display, 1)
-```
-
-Among all partisans and leaners, policy accounts for 46.5% of utility variation, followed by party
-at 32.9%, governance and conduct at 18.3%, and background at 2.3%. Among Democrats, policy
-outweighs party (52.5% against 29.5%), whereas among Republicans the two are close (39.7% against
-36.7%).
+The values agree with the paper's to within 0.05 percentage points, the error of the random draws.
+Among all partisans and leaners, party accounts for 36.9% of utility variation, the two policy
+issues for 45.0%, and democratic conduct for 18.2%. Among Democrats, policy outweighs party by a
+wide margin; among Republicans, the two are close.
 
 ```{r}
 #| label: fig-gs-importance
 #| fig-cap: "Attribute importance by party"
 #| fig-width: 7.2
-#| fig-height: 4.1
-sc_plot_importance("All partisans and leaners" = imp[startsWith(imp$name, "All."), ],
-                   Democrat = imp[startsWith(imp$name, "Dem."), ],
-                   Republican = imp[startsWith(imp$name, "Rep."), ],
-                   combine = combine, colors = c("#333333", blue, red),
-                   labels = c(policy = "Policy", party = "Party", governance = "Governance/conduct",
-                              background = "Background"))
+#| fig-height: 3.4
+as_table <- function(p) data.frame(name = paste(p, rownames(imp), sep = "."), estimate = imp[, p])
+sc_plot_importance("All partisans and leaners" = as_table("All"), Democrat = as_table("Dem"),
+                   Republican = as_table("Rep"),
+                   combine = list(policy = c("economic", "social"), party = "party",
+                                  democracy = "democracy"),
+                   colors = c("#333333", blue, red),
+                   labels = c(policy = "Policy", party = "Party", democracy = "Democratic conduct"))
 ```
 
-The party subgroups contain 723 Democrats and 654 Republicans. The plotted shares are point
-estimates computed with equal weights over each attribute's stated levels, and they sum to 100%
-within each group.
-
-## Decisiveness
-
-To measure how often exchanging two candidates' levels on one attribute would reverse the choice
---- holding the other attributes and the task shock fixed --- `sc_decisiveness()` averages over the
-matchups each respondent saw. In the call below, the conduct swaps take about twenty minutes.
-
-```{r}
-#| label: gs-decisiveness
-conduct <- grep("^diff_dem_code_", fn)
-action <- grep("^diff_dem_code_[uv]_", fn[conduct])
-generic <- c(TRUE, grepl("^diff_dem_code_g_", fn[conduct]))   # reference row plus generic codes
-dec <- sc_estimate(gs, list(
-  sc_decisiveness(list(party = "diff_respParty"), pairs = list(party = c(2L, 1L)),
-                  names = "party", w = "PL"),
-  sc_decisiveness(list(conduct = fn[conduct]), pairs = list(conduct = cbind(1L + action, 1L)),
-                  allowed = list(conduct = generic),
-                  names = sub("^diff_dem_code_[uv]_", "", fn[conduct][action]))), cores = cores)
-dec
-```
-
-Among partisans and leaners, exchanging party reverses an estimated 36.1% of choices (95% interval
-33.8% to 38.4%). By comparison, exchanging a candidate who prosecutes journalists with one at the
-generic reference position reverses 32.0% (27.3% to 37.1%), the highest share among the seven
-violations.
+The party subgroups in @fig-gs-importance contain 715 Democrats and 649 Republicans, leaners
+included.
 
 ## All paper targets
 
-The function `gs_targets()` below assembles every quantity for this experiment in the paper's main
-results file: a mean and a share for each of the 30 features, the compensation shares for seven
-violations in three ideology groups, 24 contests, the switch AMEs, and the ratio. Running
-`sc_estimate(gs, gs_targets(gs))` in one process reproduces the paper's estimates, standard errors,
-and intervals in about 40 minutes, with most of that time spent on the bounded updates for the 51
-shares.
+The function `gs_targets()` below assembles the paper's main results file for this experiment: a
+mean taste and preference share for each of the five features and for the co-partisan violation,
+the liberal and conservative compensation shares, and the four candidate contests at position 2.
+Running `sc_estimate(gs, gs_targets(gs))` reproduces the paper's estimates, standard errors, and
+intervals in about a minute.
 
 ```{r}
 #| label: gs-full
 gs_targets <- function(st) {
   fn <- st$data$data$feature_names; g <- st$data$groups
-  e1 <- function(j) as.numeric(seq_along(fn) == j)
+  e <- function(f) as.numeric(fn == f)
+  party <- e("diff_respParty"); v <- e("diff_violation"); dl <- e("diff_copartisan_violation")
   tl <- list(); add <- function(t) tl[[length(tl) + 1L]] <<- t
-  for (j in seq_along(fn)) {
-    w <- if (j == 1L) "PL" else NULL
-    add(sc_mean(paste0(fn[j], ".mean"), fn[j], w)); add(sc_share(paste0(fn[j], ".share"), fn[j], w))
+  for (f in fn) {
+    w <- if (f %in% c("diff_respParty", "diff_copartisan_violation")) "PL" else NULL
+    add(sc_mean(paste0(f, ".mean"), f, w)); add(sc_share(paste0(f, ".share"), f, w))
   }
-  actions <- grep("^diff_dem_code_u_", fn)
-  for (ideo in c("lib", "mod", "con")) {
+  add(sc_mean("violation.copartisan.mean", v + dl, "PL"))
+  add(sc_share("violation.copartisan.share", v + dl, "PL"))
+  for (ideo in c("lib", "con")) {
     wi <- as.numeric(g$ideology == ideo) * g$PL
-    for (j in actions) add(sc_share(paste0("comp.", ideo, ".", fn[j]), c(fn[j], fn[1L]), wi))
-    for (violation in c("clean", "journalists")) for (pos in 1:4) {
-      v <- e1(1L) + (pos - 3) * e1(3L)
-      if (violation == "journalists") v <- v + e1(match("diff_dem_code_u_journalists", fn))
-      add(sc_contest(paste0("contest.", ideo, ".", violation, ".", pos), v, w = wi))
+    add(sc_share(paste0("comp.", ideo, ".pooled_violation"), party + v + dl, wi))
+    for (action in c("clean", "violation")) {
+      D <- lapply(seq_len(nrow(g)), function(i) t(sapply(c("I", "M"), function(a)
+        party + e("diff_social_rating_sq") * ((g[[paste0(a, "2")]][i] / 100)^2 -
+                                                (g[[paste0(a, "3")]][i] / 100)^2) +
+          if (action == "violation") v + dl else 0)))
+      add(sc_contest(paste("contest", ideo, action, "2", sep = "."), D, coef = c(.5, .5),
+                     w = wi, order = 63L))
     }
   }
-  jm <- sc_mean("journalists.partisan.mean", "diff_dem_code_u_journalists", "PL"); add(jm)
-  for (j in c(1:3, actions, grep("^diff_dem_code_v_", fn))) {
-    if (j == 1L) {
-      add(sc_ame_switch(paste0(fn[j], ".ame"), "party", function(k) c(D = 1L, R = 2L, I = NA_integer_)[[k]],
-                        function(k) c(D = 2L, R = 1L, I = NA_integer_)[[k]], design = "gs", w = "PL"))
-    } else if (j <= 3L) {
-      add(sc_ame_switch(paste0(fn[j], ".ame"), paste0("p", j - 1L), 4L, 1L, design = "gs", scale = 1 / 3))
-    } else {
-      add(sc_ame_switch(paste0(fn[j], ".ame"), "dem", fn[j], "g_boardElect", design = "gs"))
-    }
-  }
-  add(sc_ratio("journalists.party.price", jm, sc_mean("diff_respParty.mean", "diff_respParty", "PL")))
   tl
 }
 ```
-
-As above, the policy AMEs are expressed per point of the scale.
