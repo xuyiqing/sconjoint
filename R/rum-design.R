@@ -411,7 +411,64 @@
 # The spec object and the generic API
 # ---------------------------------------------------------------------------
 
-.rum_design_spec <- function(study = c("gs", "br", "sw_additive", "sw_explicit")) {
+# ---- GS partisan-bias specification (the paper's v4 GS model; sconjoint 0.5.0) ----
+# Graham and Svolik's own partisan-bias features (replication scripts/structural.R): co-partisan,
+# pooled violation (any of the seven undemocratic positions, codes 8-14), co-partisan x violation,
+# and squared self-rated economic and social policy desirability minus one, each side's position
+# rated by the respondent (ratings / 100). The two scandal scenarios (codes 15, 16) are dropped:
+# a sequence is the 13-scenario GS draw without them, 11 tasks. Ported unchanged from the paper's
+# analysis (analysis/2026-12-14_gs_partisan_bias/definitions.R, bias_spec()).
+.RUM_GSP_FEATURES <- c("diff_respParty", "diff_violation", "diff_copartisan_violation",
+                       "diff_economic_rating_sq", "diff_social_rating_sq")
+.RUM_GSP_RATINGS <- unlist(lapply(c("E", "T", "I", "M"), function(a) paste0(a, 1:4)))
+
+.rum_gsp_draw <- function(M, n_task = 11L) {
+  raw <- .rum_gs_draw(M, 13L)
+  keep <- lapply(seq_len(M), function(i) which(raw$dem[i, , 1L] < 15L & raw$dem[i, , 2L] < 15L))
+  stopifnot(all(lengths(keep) == 11L), n_task <= 11L)
+  lapply(raw, function(a) {
+    if (length(dim(a)) == 3L) {
+      z <- array(0L, c(M, n_task, 2L))
+      for (i in seq_len(M)) z[i, , ] <- a[i, keep[[i]][seq_len(n_task)], ]
+    } else {
+      z <- matrix(0L, M, n_task)
+      for (i in seq_len(M)) z[i, ] <- a[i, keep[[i]][seq_len(n_task)]]
+    }
+    z
+  })
+}
+
+# One key per respondent: party with leaners and the 16 ratings (0-100), "D|r1|...|r16".
+.rum_gsp_key <- function(resp) {
+  if (!is.data.frame(resp)) stop("the GS partisan-bias design needs a data frame of respondents with pid_lean ",
+                                 "(or pid7) and the 16 policy ratings E1-E4, T1-T4, I1-I4, M1-M4.", call. = FALSE)
+  miss <- setdiff(.RUM_GSP_RATINGS, names(resp))
+  if (length(miss)) stop("the GS partisan-bias design needs the policy ratings ", paste(miss, collapse = ", "), call. = FALSE)
+  R <- as.matrix(resp[, .RUM_GSP_RATINGS, drop = FALSE])
+  if (anyNA(R)) stop("the GS partisan-bias design needs all 16 policy ratings for every respondent", call. = FALSE)
+  party <- .rum_gs_key(resp)
+  apply(cbind(party, R), 1L, paste, collapse = "|")
+}
+
+.rum_gsp_code <- function(raw, key) {
+  if (length(key) != 1L) stop("the GS partisan-bias design codes one respondent's key at a time", call. = FALSE)
+  bits <- strsplit(key, "|", fixed = TRUE)[[1L]]
+  party <- match(bits[1L], c("D", "R", "I"))
+  rates <- stats::setNames(as.numeric(bits[-1L]) / 100, .RUM_GSP_RATINGS)
+  M <- dim(raw$party)[1L]; Tn <- dim(raw$party)[2L]
+  side <- function(s) {
+    g <- function(x) as.vector(x[, , s])
+    cp <- as.numeric(g(raw$party) == party)
+    v <- as.numeric(g(raw$dem) %in% 8:14)
+    ar <- as.vector(raw$area)
+    econ <- rates[paste0(c("E", "E", "T", "T")[ar], g(raw$p1))]^2 - 1
+    social <- rates[paste0(c("I", "M", "I", "M")[ar], g(raw$p2))]^2 - 1
+    cbind(cp, v, cp * v, econ, social)
+  }
+  array(side(1L) - side(2L), c(M, Tn, 5L), dimnames = list(NULL, NULL, .RUM_GSP_FEATURES))
+}
+
+.rum_design_spec <- function(study = c("gs", "gs_pooled", "br", "sw_additive", "sw_explicit")) {
   study <- match.arg(study)
   base <- switch(study,
     gs = list(
@@ -433,6 +490,16 @@
         profession = stats::setNames(.RUM_GS_PRO_P, .RUM_GS_PRO),
         not_drawn = "age and experience (not in d), policy listing order, display order",
         respondent = "co-partisan x = 1(party == pid_lean); pid_lean D if pid7 < 0, R if > 0, I if 0 (always 0)")),
+    gs_pooled = list(
+      T = 11L, features = .RUM_GSP_FEATURES, uses_resp = TRUE,
+      draw = .rum_gsp_draw, code = .rum_gsp_code, key = .rum_gsp_key,
+      to_raw = function(...) stop("the GS partisan-bias design codes drawn sequences only", call. = FALSE),
+      to_profiles = function(...) stop("the GS partisan-bias design codes drawn sequences only", call. = FALSE),
+      law = list(
+        source = "Graham and Svolik (2020) randomization (as for \"gs\"), coded with their partisan-bias features (replication scripts/structural.R)",
+        tasks = "the blocked 13-scenario GS draw, then the two scandal scenarios removed: 11 tasks",
+        utility = "co-partisan, pooled violation (codes 8-14), co-partisan x violation, squared self-ratings / 100 minus one (economic: E or T by area; social: I or M by area)",
+        respondent = "pid_lean (from pid7 when absent) and the 16 policy ratings E1-E4, T1-T4, I1-I4, M1-M4 (0-100), complete")),
     br = list(
       T = 8L, features = .RUM_BR_RECIPE$features, uses_resp = FALSE,
       draw = .rum_br_draw, code = .rum_br_code, key = function(resp) "all",

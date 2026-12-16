@@ -4,11 +4,12 @@
 \alias{sc_example_data}
 \title{Model inputs for the paper's two applications}
 \usage{
-sc_example_data(app = c("gs", "br"))
+sc_example_data(app = c("gs_pooled", "gs", "br"))
 }
 \arguments{
-\item{app}{\code{"gs"} (Graham and Svolik 2020) or \code{"br"} (Ballard-Rosa, Martin
-and Scheve 2017).}
+\item{app}{\code{"gs_pooled"} (Graham and Svolik 2020, partisan-bias
+specification; the default), \code{"gs"} (the earlier specification) or
+\code{"br"} (Ballard-Rosa, Martin and Scheve 2017).}
 }
 \value{
 An \code{sc_data} object (see \code{\link[=sc_data]{sc_data()}}) ready for \code{\link[=sc_fit]{sc_fit()}} and
@@ -28,13 +29,14 @@ sure) and \code{party} (\code{"Dem"}, \code{"Ind"}, \code{"Rep"}; BR \code{"Ind"
 74 "not sure" respondents, while the paper's independents are
 \code{pid7 == 4}). GS adds \code{ideology} (\code{"lib"} 1-3, \code{"mod"} 4, \code{"con"}
 5-7) and \code{PL} (1 for partisans and leaners, 0 for pure independents).}
-\item{design}{\code{"gs"} or \code{"br"}, the built-in design law used by
-\code{\link[=sc_states]{sc_states()}}.}
+\item{design}{\code{"gs_pooled"}, \code{"gs"} or \code{"br"}, the built-in design law
+used by \code{\link[=sc_states]{sc_states()}}.}
 }
 }
 \description{
 Builds, from the bundled data, the exact inputs the paper's fits used for
-the Graham and Svolik (2020) candidate conjoint (\code{"gs"}) or the
+the Graham and Svolik (2020) candidate conjoint (\code{"gs_pooled"}, the
+paper's current model; \code{"gs"}, the earlier specification) or the
 Ballard-Rosa, Martin and Scheve (2017) tax-plan conjoint (\code{"br"}): the
 choices and attribute contrasts, the respondent covariates fed to the
 network, the five cross-fitting folds, the respondents held out for early
@@ -47,6 +49,20 @@ respondent chose the candidate shown on the left, and \code{d} is left minus
 right. Matchups whose candidate 1 was shown on the right (\code{on_left == 0}
 in \link{gs2020}) are flipped. The covariates are the 16 columns of the main
 fit.
+
+\code{"gs_pooled"} follows Graham and Svolik's partisan-bias specification,
+as the paper does: five features (\code{diff_respParty}, \code{diff_violation},
+\code{diff_copartisan_violation}, \code{diff_economic_rating_sq},
+\code{diff_social_rating_sq}; see \link{gs2020}), the 1,587 respondents who rated
+all 16 policy positions, and their 17,284 matchups without a scandal (11
+per respondent). Folds and validation respondents are those of \code{"gs"}
+restricted to these respondents. The groups add the 16 ratings
+(\link{gs2020_ratings}), which the design law \code{"gs_pooled"} needs to code
+simulated matchups.
+
+\code{"gs"} is the earlier 30-feature specification (each democratic violation,
+governance position, scandal and candidate trait coded separately; 1,605
+respondents, 20,657 matchups).
 
 For \code{"br"}, Plan A comes first, and the sample is the 1,991 respondents
 with an income answer (\code{valid_income} in \link{br2017}). Each plan is coded as
@@ -62,5 +78,5 @@ dim(ex$Z)
 table(ex$fold)
 }
 \seealso{
-\link{gs2020}, \link{br2017}.
+\link{gs2020}, \link{gs2020_ratings}, \link{br2017}.
 }

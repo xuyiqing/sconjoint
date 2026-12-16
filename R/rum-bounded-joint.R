@@ -112,6 +112,9 @@
   for (j in seq_along(path)) { A <- A + eps[j] * path[[j]]$a; G <- G + eps[j] * path[[j]]$g }
   mu_e <- f$mu[f$te, , drop = FALSE] + A
   nf <- .rum_th_nfac(f$th); ix <- .rum_th_idx(p, nf); io <- ix$omega
+  # A fold state that carries its own score rule (sc_states(); folds may differ in their number of
+  # taste factors after training-only selection) is scored on that rule, not on the shared one.
+  if (!is.null(f$quad_score)) quad <- f$quad_score
   if (nf > 1L) quad <- .rum_quad_for(quad, nf, "score")
   v0 <- .rum_th_vec(f$th, nf); v <- v0 + G; om0 <- v0[io]; lin <- v[io]
   if (omega_path == "auto") omega_path <- if (om0 >= omega_boundary) "log" else "clamp"

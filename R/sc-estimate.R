@@ -25,11 +25,21 @@
                  sum(cover == 0L), n, sum(cover > 1L)), call. = FALSE)
   object
 }
-# The bounded updates' score rule (rebuilt from the stored settings; the paper's rule by default).
-.sc_score_rule <- function(object) {
-  QS <- rum_quadrature(n_fac = object$q, rule = "sobol", nodes = object$score$points, seed = object$score$seed)
-  if (object$q == 1L) QS$u <- as.vector(QS$u)
+# The bounded updates' score rule for q taste factors (rebuilt from the stored settings; the paper's
+# rule by default). With one q for every fold the rule is passed to the updates as before.
+.sc_score_rule <- function(object, q = object$q[[1L]]) {
+  QS <- rum_quadrature(n_fac = q, rule = "sobol", nodes = object$score$points, seed = object$score$seed)
+  if (q == 1L) QS$u <- as.vector(QS$u)
   QS
+}
+# When the folds differ in q (training-only selection), each fold state carries its own score rule;
+# .rum_path_fold() uses a fold's own rule in place of the shared one.
+.sc_attach_rules <- function(FS, object) {
+  qs <- vapply(names(FS), function(k) .sc_fold_q(object, k), 0L)
+  if (length(unique(qs)) == 1L) return(FS)
+  rules <- lapply(sort(unique(qs)), function(q) .sc_score_rule(object, q)); names(rules) <- sort(unique(qs))
+  for (k in names(FS)) FS[[k]]$quad_score <- rules[[as.character(qs[[k]])]]
+  FS
 }
 
 #' Estimate population quantities from cross-fitted fold states
@@ -89,7 +99,7 @@ sc_estimate <- function(object, targets, bounded = TRUE, z = 1.96, joint_max_ite
     if (length(tl) > 1L) return(.sc_estimate_parallel(object, tl, bounded, z, joint_max_iter, cores))
   }
   object <- .sc_states_check(object, population = TRUE)
-  ctx <- .sc_context(object$data); data <- ctx$data; n <- data$n; FS <- object$folds
+  ctx <- .sc_context(object$data); data <- ctx$data; n <- data$n; FS <- .sc_attach_rules(object$folds, object)
   tl <- .sc_flatten_targets(targets)
   # internal targets: one-step list (unique names), shares, joint sets, derived
   internal <- list(); rows <- list()

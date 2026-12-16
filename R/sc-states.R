@@ -13,12 +13,12 @@
 
 .sc_info_defaults <- function(design)
   if (inherits(design, "sc_design")) list(M = 250L, ny = 8L) else
-    switch(design, gs = list(M = 300L, ny = 4L), br = list(M = 250L, ny = 8L))
+    switch(design, gs = , gs_pooled = list(M = 300L, ny = 4L), br = list(M = 250L, ny = 8L))
 
 # Constructor (also used to wrap states made outside sc_states()).
 .sc_new_states <- function(x, q, folds, score, info, fits = NULL) {
   names(folds) <- vapply(folds, function(f) as.character(f$k), "")
-  structure(list(data = x, q = as.integer(q), folds = folds, score = score, info = info, fits = fits,
+  structure(list(data = x, q = .sc_as_q(q, names(folds)), folds = folds, score = score, info = info, fits = fits,
                  version = as.character(utils::packageVersion("sconjoint"))), class = "sc_states")
 }
 
@@ -70,7 +70,7 @@
 sc_states <- function(fit, M = NULL, ny = NULL, info_nodes = 2048L, score_nodes = 4096L, seed = 20261114L,
                       eig_floor = 1e-6, folds = NULL, respondents = NULL) {
   if (!inherits(fit, "sc_fit")) stop("expected a fit from sc_fit()", call. = FALSE)
-  x <- fit$data; d <- x$data; q <- fit$q; p <- d$p; n_th <- .rum_th_len(p, q); IDS <- d$ids
+  x <- fit$data; d <- x$data; p <- d$p; IDS <- d$ids
   design <- x$design
   if (is.null(design)) stop("sc_states() needs the experiment's design law: sc_data(design = ), with a design ",
                             "from sc_design() or a built-in design ('gs' or 'br').", call. = FALSE)
@@ -83,13 +83,23 @@ sc_states <- function(fit, M = NULL, ny = NULL, info_nodes = 2048L, score_nodes 
     if (is.null(x$groups$pid7)) stop("the GS design needs pid7 in the data's groups", call. = FALSE)
     resp <- data.frame(pid7 = x$groups$pid7)
   }
-  QS <- rum_quadrature(n_fac = q, rule = "sobol", nodes = score_nodes %/% 2L, seed = seed)
-  QI <- rum_quadrature(n_fac = q, rule = "sobol", nodes = info_nodes %/% 2L, seed = seed)
-  if (q == 1L) { QI$u <- as.vector(QI$u); QS$u <- as.vector(QS$u) }   # one-factor information takes u as a vector
+  if (identical(design, "gs_pooled")) {
+    need <- c("pid7", .RUM_GSP_RATINGS); miss <- setdiff(need, names(x$groups))
+    if (length(miss)) stop("the GS partisan-bias design needs pid7 and the 16 policy ratings in the data's groups ",
+                           "(missing: ", paste(miss, collapse = ", "), "); see sc_example_data(\"gs_pooled\")", call. = FALSE)
+    resp <- x$groups[, need, drop = FALSE]
+  }
+  rule <- function(q, nodes) {
+    Q <- rum_quadrature(n_fac = q, rule = "sobol", nodes = nodes %/% 2L, seed = seed)
+    if (q == 1L) Q$u <- as.vector(Q$u)                # one-factor information takes u as a vector
+    Q
+  }
   ks <- names(fit$folds); if (!is.null(folds)) ks <- intersect(ks, as.character(folds))
   out <- list(); fits <- list()
   for (kk in ks) {
     ft <- fit$folds[[kk]]; k <- ft$k
+    q <- .sc_fold_q(fit, kk); n_th <- .rum_th_len(p, q)  # folds may differ in q after training-only selection
+    QS <- rule(q, score_nodes); QI <- rule(q, info_nodes)
     th <- list(kappa = ft$kappa, loading = if (q > 1L) .rum_canonical_loading(ft$loading) else ft$loading, omega = ft$omega)
     mu <- ft$mu_all
     te <- ft$te; if (!is.null(respondents)) te <- te[seq_len(min(respondents, length(te)))]
@@ -111,19 +121,22 @@ sc_states <- function(fit, M = NULL, ny = NULL, info_nodes = 2048L, score_nodes 
                       fit_sha = NA_character_)
     fits[[kk]] <- ft[c("k", "network", "preprocess", "heldout", "validation", "loading")]
   }
-  .sc_new_states(x, q, out, score = list(points = as.integer(score_nodes %/% 2L), seed = as.integer(seed)),
+  .sc_new_states(x, fit$q[if (length(fit$q) > 1L) ks else 1L], out, score = list(points = as.integer(score_nodes %/% 2L), seed = as.integer(seed)),
                  info = list(method = "louis", M = as.integer(M), ny = as.integer(ny), nodes = as.integer(info_nodes),
                              seed = as.integer(seed), eig_floor = eig_floor, partial = !is.null(respondents)),
-                 fits = list(folds = fits, settings = fit$settings))
+                 fits = list(folds = fits, settings = fit$settings, selection = fit$selection))
 }
 
 #' @export
 print.sc_states <- function(x, ...) {
   d <- x$data$data
-  cat(sprintf("sconjoint fold states: q = %d, %d folds, %d respondents, %d features\n",
-              x$q, length(x$folds), d$n, d$p))
+  cat(sprintf("sconjoint fold states: %s, %d folds, %d respondents, %d features\n",
+              .sc_q_label(x$q), length(x$folds), d$n, d$p))
   cat(sprintf("  information: %s, M = %s, ny = %s, %s nodes; score rule %d nodes\n", x$info$method, x$info$M,
               x$info$ny, x$info$nodes, 2L * x$score$points))
   if (isTRUE(x$info$partial)) cat("  partial states (respondents limited): for checks only\n")
+  if (!is.null(x$fits$selection))
+    cat(sprintf("  taste factors chosen in each training fold among q = %s (see $fits$selection)\n",
+                paste(sort(unique(x$fits$selection$q)), collapse = ",")))
   invisible(x)
 }

@@ -8,6 +8,25 @@
 # loading through a radial map, log omega) by L-BFGS-B ("polish"). The held-out respondents are scored on
 # a finer rule (the rank selection's criterion).
 
+# The number of taste factors of a fit or fold states: one integer when every fold has the same q, else
+# an integer vector named by fold label (training-only selection can choose a different q per fold).
+.sc_as_q <- function(q, labels) {
+  q <- as.integer(q)
+  if (length(q) <= 1L || length(unique(q)) == 1L) return(q[1L])
+  if (is.null(names(q))) {
+    if (length(q) != length(labels)) stop("q must be one number or one number per fold", call. = FALSE)
+    names(q) <- labels
+  }
+  q
+}
+.sc_fold_q <- function(object, k) {
+  q <- object$q
+  if (length(q) == 1L) return(as.integer(q))
+  as.integer(q[[as.character(k)]])
+}
+.sc_q_label <- function(q)
+  if (length(q) == 1L) sprintf("q = %d", q) else sprintf("q = %s by fold", paste(q, collapse = ","))
+
 # The paper's training settings (Avi's frozen manifest, time caps lifted; fit_*_q*_f*.rds$control).
 .sc_paper_control <- function()
   list(max_epochs = 200L, validation_every = 5L, patience = 10L, min_delta = 0, learning_rate = 0.01,
@@ -34,7 +53,7 @@
 # status, polish, seconds).
 .sc_new_fit <- function(x, q, folds, settings) {
   names(folds) <- vapply(folds, function(f) as.character(f$k), "")
-  structure(list(data = x, q = as.integer(q), folds = folds, settings = settings,
+  structure(list(data = x, q = .sc_as_q(q, names(folds)), folds = folds, settings = settings,
                  version = as.character(utils::packageVersion("sconjoint"))), class = "sc_fit")
 }
 
@@ -55,7 +74,12 @@
 #' the fold states that [sc_estimate()] uses.
 #'
 #' @param x Data from [sc_data()], with covariates `Z`.
-#' @param q Number of taste factors.
+#' @param q Number of taste factors, or several (for example `1:4`). With
+#'   several, every candidate is trained in each fold on the same training and
+#'   validation respondents, and the fold keeps the one with the smallest
+#'   validation loss (ties to fewer factors) before polishing and scoring it, as
+#'   in the paper. Folds may then differ in q; the candidates' losses are in the
+#'   fit's `selection` element.
 #' @param folds Which folds to fit (default all).
 #' @param K Number of folds when `x` has none (drawn with `fold_seed`).
 #' @param fold_seed Seed of the fold draw.
@@ -90,13 +114,17 @@ sc_fit <- function(x, q = 1L, folds = NULL, K = 5L, fold_seed = 20261125L, hidde
                    validation_seed = 2026092400L, polish = TRUE, verbose = TRUE) {
   x <- .sc_check_data(x)
   if (is.null(x$Z)) stop("sc_fit() needs respondent covariates Z (see sc_data())", call. = FALSE)
-  D <- x$data; Z <- x$Z; IDS <- D$ids; q <- as.integer(q)
+  q <- sort(unique(as.integer(q)))
+  if (!length(q) || anyNA(q) || any(q < 1L)) stop("q must be one or more whole numbers >= 1", call. = FALSE)
+  D <- x$data; Z <- x$Z; IDS <- D$ids
   if (is.null(x$fold)) x$fold <- withr::with_seed(fold_seed, sample(rep(seq_len(K), length.out = D$n)))
   FOLD <- x$fold; all_folds <- sort(unique(FOLD)); ks <- all_folds; if (!is.null(folds)) ks <- intersect(ks, folds)
   .sc_fold_validation(x$validation, all_folds, NULL)          # check the list against the folds once
   ctl <- utils::modifyList(.sc_paper_control(), control)
-  QT <- .sc_sobol(q, nodes, quad_seed); QC <- .sc_sobol(q, check_nodes, quad_seed); Q8 <- .sc_sobol(q, heldout_nodes, quad_seed)
-  out <- list()
+  rules <- lapply(q, function(qq) list(train = .sc_sobol(qq, nodes, quad_seed), check = .sc_sobol(qq, check_nodes, quad_seed),
+                                       held = .sc_sobol(qq, heldout_nodes, quad_seed)))
+  names(rules) <- q
+  out <- list(); cand <- list()
   for (k in ks) {
     t0 <- proc.time()[["elapsed"]]
     te <- which(FOLD == k); tr <- which(FOLD != k)
@@ -107,33 +135,52 @@ sc_fit <- function(x, q = 1L, folds = NULL, K = 5L, fold_seed = 20261125L, hidde
     if (!all(val %in% tr)) stop(sprintf("fold %d: validation respondents must be training respondents", k), call. = FALSE)
     rule_pp <- .rum_preprocess_learn(Z, IDS[tr], impute = "median")
     Ztr <- .rum_preprocess_apply(rule_pp, Z, IDS[tr]); train <- rum_subset(D, IDS[tr])
-    fit <- rum_dnn_gaussian_train(train, Ztr, IDS[val], hidden = hidden, seeds = seeds, control = ctl, starts = NULL,
-                                  n_fac = q, quadrature = list(train = QT, check = list(QC)))
-    if (is.null(fit$final)) stop(sprintf("fold %d: training gave no final state (%s)", k, fit$status), call. = FALSE)
+    # Every candidate q is trained on the same training and validation respondents. With several, the
+    # fold keeps the q of smallest validation loss (the early-stopping loss, before the refit and the
+    # polish; ties to fewer factors): the fold's own training data choose its number of factors, and its
+    # held-out respondents play no part.
+    fits <- lapply(q, function(qq) {
+      f <- rum_dnn_gaussian_train(train, Ztr, IDS[val], hidden = hidden, seeds = seeds, control = ctl, starts = NULL,
+                                  n_fac = qq, quadrature = list(train = rules[[as.character(qq)]]$train,
+                                                                check = list(rules[[as.character(qq)]]$check)))
+      if (is.null(f$final) || !is.finite(f$selection$validation_loss))
+        stop(sprintf("fold %d, q = %d: training gave no final state (%s)", k, qq, f$status), call. = FALSE)
+      f
+    })
+    vl <- vapply(fits, function(f) f$selection$validation_loss, 0)
+    j <- which.min(vl); qk <- q[j]; fit <- fits[[j]]; RL <- rules[[as.character(qk)]]
+    cand[[as.character(k)]] <- data.frame(fold = k, q = q, n_validation = length(val), validation_loss = vl,
+                                          epoch = vapply(fits, function(f) f$selection$epoch, 0),
+                                          selected = seq_along(q) == j)
     t1 <- proc.time()[["elapsed"]]
-    pol <- if (polish) .rum_dnn_polish(train, Ztr, fit$final, bias = TRUE, quadrature = QT, control = ctl) else list(final = fit$final)
+    pol <- if (polish) .rum_dnn_polish(train, Ztr, fit$final, bias = TRUE, quadrature = RL$train, control = ctl) else list(final = fit$final)
     post <- pol$final
     mu_all <- rum_dnn_gaussian_forward(post$network, .rum_preprocess_apply(rule_pp, Z, IDS))
     dimnames(mu_all) <- list(IDS, D$feature_names)
     test <- rum_subset(D, IDS[te]); mu_te <- mu_all[te, , drop = FALSE]
     score <- function(rl) rum_dnn_gaussian_evaluate(test, unname(mu_te), post$kappa, post$loading, post$omega, rl)$loglik
-    held <- list(sobol8192 = score(Q8), sobol2048 = score(QT))
+    held <- list(score(RL$held), score(RL$train))
     names(held) <- c(paste0("sobol", heldout_nodes), paste0("sobol", nodes))
     t2 <- proc.time()[["elapsed"]]
-    out[[as.character(k)]] <- list(k = k, te = te, tr = tr, validation = IDS[val], preprocess = rule_pp,
+    out[[as.character(k)]] <- list(k = k, q = qk, te = te, tr = tr, validation = IDS[val], preprocess = rule_pp,
       network = post$network, kappa = post$kappa, loading = post$loading, omega = post$omega, mu_all = mu_all,
       heldout = held, selection = fit$selection[c("start_index", "seed", "epoch", "validation_loss")],
       status = fit$status,
       polish = pol[intersect(names(pol), c("loglik_before", "loglik_after", "loglik_canonical", "convergence",
                                            "message", "iterations", "max_row_length"))],
       seconds = c(train = t1 - t0, polish = t2 - t1))
-    if (verbose) message(sprintf("fold %d: held-out log score %.4f per respondent (seed %s, epoch %s; %.0f s)",
-                                 k, mean(held[[1]]), fit$selection$seed, fit$selection$epoch, t2 - t0))
+    if (verbose) message(sprintf("fold %d: %sheld-out log score %.4f per respondent (seed %s, epoch %s; %.0f s)",
+                                 k, if (length(q) > 1L) sprintf("q = %d selected; ", qk) else "",
+                                 mean(held[[1]]), fit$selection$seed, fit$selection$epoch, t2 - t0))
   }
-  .sc_new_fit(x, q, out, list(hidden = as.integer(hidden), seeds = as.integer(seeds), control = ctl,
-                              nodes = as.integer(nodes), check_nodes = as.integer(check_nodes),
-                              heldout_nodes = as.integer(heldout_nodes), quad_seed = as.integer(quad_seed),
-                              heldout_rule = paste0("sobol", heldout_nodes)))
+  qv <- vapply(out, `[[`, 0L, "q")
+  st <- list(hidden = as.integer(hidden), seeds = as.integer(seeds), control = ctl,
+             nodes = as.integer(nodes), check_nodes = as.integer(check_nodes),
+             heldout_nodes = as.integer(heldout_nodes), quad_seed = as.integer(quad_seed),
+             heldout_rule = paste0("sobol", heldout_nodes), candidates = q)
+  res <- .sc_new_fit(x, if (length(q) == 1L) q else qv, out, st)
+  if (length(q) > 1L) { sel <- do.call(rbind, cand); rownames(sel) <- NULL; res$selection <- sel }
+  res
 }
 
 # The validation ids given for fold k. A named list is matched by fold label (names must be fold labels);
@@ -168,8 +215,11 @@ sc_fit <- function(x, q = 1L, folds = NULL, K = 5L, fold_seed = 20261125L, hidde
 #' @export
 print.sc_fit <- function(x, ...) {
   d <- x$data$data
-  cat(sprintf("sconjoint fit: q = %d taste factor(s), %d of %d folds, %d respondents, %d features\n",
-              x$q, length(x$folds), length(unique(x$data$fold)), d$n, d$p))
+  cat(sprintf("sconjoint fit: %s taste factor(s), %d of %d folds, %d respondents, %d features\n",
+              .sc_q_label(x$q), length(x$folds), length(unique(x$data$fold)), d$n, d$p))
+  if (!is.null(x$selection))
+    cat(sprintf("  factors chosen in each training fold from q = %s on validation loss\n",
+                paste(sort(unique(x$selection$q)), collapse = ",")))
   h <- .sc_heldout(x)
   if (any(is.finite(h))) cat(sprintf("  held-out log score per respondent: %.4f (%s)\n", mean(h, na.rm = TRUE), x$settings$heldout_rule))
   invisible(x)
@@ -178,7 +228,7 @@ print.sc_fit <- function(x, ...) {
 #' @export
 summary.sc_fit <- function(object, ...) {
   rows <- lapply(object$folds, function(f) {
-    data.frame(fold = f$k, n_heldout = length(f$te), heldout = mean(f$heldout[[object$settings$heldout_rule]]),
+    data.frame(fold = f$k, q = .sc_fold_q(object, f$k), n_heldout = length(f$te), heldout = mean(f$heldout[[object$settings$heldout_rule]]),
                kappa = f$kappa, omega = f$omega,
                seed = if (is.null(f$selection$seed)) NA else f$selection$seed,
                epoch = if (is.null(f$selection$epoch)) NA else f$selection$epoch,
@@ -190,15 +240,71 @@ summary.sc_fit <- function(object, ...) {
 
 #' @export
 print.summary.sc_fit <- function(x, ...) {
-  cat(sprintf("sconjoint fit, q = %d, n = %d\n", x$q, x$n))
+  cat(sprintf("sconjoint fit, %s, n = %d\n", .sc_q_label(x$q), x$n))
   print(x$folds, row.names = FALSE, digits = 4)
   invisible(x)
 }
 
-#' Choose the number of taste factors by held-out log score
+#' Choose the number of taste factors in each training fold
 #'
-#' Applies the paper's rank rule to fits at successive numbers of taste
-#' factors. Each respondent's held-out log score comes from the fold that did
+#' Combines fits at different numbers of taste factors into one fit that,
+#' in each fold, keeps the number with the smallest validation loss (the
+#' early-stopping loss on that fold's validation respondents, all of them
+#' training respondents; ties go to fewer factors). The fold's held-out
+#' respondents play no part in the choice, so folds may end with different
+#' numbers of factors. This is the paper's rule; `sc_fit(x, q = 1:4)` applies
+#' it while fitting and polishes only the chosen fit in each fold.
+#'
+#' @param fits A list of fits from [sc_fit()], one per number of factors,
+#'   fitted to the same data, folds and validation respondents.
+#' @return An `sc_fit` whose fold k is fold k of the chosen fit; its `q` is
+#'   one number per fold and its `selection` element has one row per fold and
+#'   candidate: `fold`, `q`, `n_validation`, `validation_loss`, `epoch`,
+#'   `selected`.
+#' @seealso [sc_select_rank()] compares the candidates' held-out log scores.
+#' @export
+sc_select_factors <- function(fits) {
+  if (!is.list(fits) || length(fits) < 2L || !all(vapply(fits, inherits, TRUE, "sc_fit")))
+    stop("fits must be a list of at least two fits from sc_fit()", call. = FALSE)
+  if (any(lengths(lapply(fits, `[[`, "q")) != 1L))
+    stop("each fit must have one number of factors for all folds", call. = FALSE)
+  qs <- vapply(fits, function(f) as.integer(f$q), 0L)
+  if (anyDuplicated(qs)) stop("every fit needs a distinct number of factors q", call. = FALSE)
+  fits <- fits[order(qs)]; qs <- sort(qs)
+  ids <- fits[[1L]]$data$data$ids
+  ks <- names(fits[[1L]]$folds)
+  for (f in fits[-1L]) {
+    if (!identical(f$data$data$ids, ids) || !identical(f$data$fold, fits[[1L]]$data$fold))
+      stop("the fits must share the same respondents and folds", call. = FALSE)
+    if (!setequal(names(f$folds), ks)) stop("the fits must cover the same folds", call. = FALSE)
+  }
+  out <- list(); sel <- list()
+  for (k in ks) {
+    ff <- lapply(fits, function(f) f$folds[[k]])
+    v0 <- sort(ff[[1L]]$validation)
+    if (!all(vapply(ff, function(f) identical(sort(f$validation), v0), TRUE)))
+      stop(sprintf("fold %s: the fits used different validation respondents", k), call. = FALSE)
+    vl <- vapply(ff, function(f) f$selection$validation_loss, 0)
+    if (anyNA(vl)) stop(sprintf("fold %s: a fit has no validation loss", k), call. = FALSE)
+    j <- which.min(vl)
+    out[[k]] <- utils::modifyList(ff[[j]], list(q = qs[j]))
+    sel[[k]] <- data.frame(fold = ff[[1L]]$k, q = qs, n_validation = length(v0), validation_loss = vl,
+                           epoch = vapply(ff, function(f) as.numeric(f$selection$epoch), 0),
+                           selected = seq_along(qs) == j)
+  }
+  qv <- vapply(out, `[[`, 0L, "q")
+  res <- .sc_new_fit(fits[[1L]]$data, qv, out, utils::modifyList(fits[[1L]]$settings, list(candidates = qs)))
+  res$selection <- do.call(rbind, sel); rownames(res$selection) <- NULL
+  res
+}
+
+#' Compare numbers of taste factors by held-out log score
+#'
+#' Compares fits at successive numbers of taste factors by the held-out log
+#' score. (The paper chooses the number of factors inside each training fold,
+#' with [sc_select_factors()] or `sc_fit(q = )`; the held-out scores are used
+#' only to compare fits.) The rule below is the earlier rank rule, kept for
+#' comparison. Each respondent's held-out log score comes from the fold that did
 #' not train on them. Starting from the smallest q, the rule moves from q - 1
 #' to q only if the paired gain (mean over respondents of the score at q minus
 #' the score at q - 1) is more than `threshold` standard errors, and stops at
@@ -220,7 +326,9 @@ print.summary.sc_fit <- function(x, ...) {
 sc_select_rank <- function(fits, threshold = 2) {
   if (!is.list(fits) || !length(fits)) stop("fits must be a nonempty list", call. = FALSE)
   if (all(vapply(fits, inherits, TRUE, "sc_fit"))) {
-    qs <- vapply(fits, `[[`, 0L, "q")
+    if (any(lengths(lapply(fits, `[[`, "q")) != 1L))
+      stop("each fit must have one number of factors for all folds", call. = FALSE)
+    qs <- vapply(fits, function(f) as.integer(f$q), 0L)
     H <- lapply(fits, function(f) stats::setNames(.sc_heldout(f), f$data$data$ids))
   } else {
     if (is.null(names(fits))) stop("name the score vectors by q", call. = FALSE)

@@ -1,5 +1,16 @@
 # Changelog {#sec-changelog .unnumbered}
 
+## sconjoint 0.5.0
+
+This version reproduces the paper's current results. The democracy experiment now follows Graham
+and Svolik's partisan-bias specification: five features, with the seven democratic violations
+pooled and the respondent's own ratings of the policy positions (@sec-gs). Both applications choose
+the number of taste factors inside each training fold: `sc_fit(q = 1:4)` trains every candidate
+and keeps the one with the smallest validation loss, and folds can differ (@sec-inference). The new
+saved fits `gs_pooled.rds` and `br_selected.rds` replace `gs_q3.rds` and `br_q4.rds` (@sec-install).
+`sc_contest()` and `sc_ame_rows()` accept one matrix of contests per respondent, which the
+partisan-bias model needs because its policy features depend on each respondent's ratings.
+
 ## sconjoint 0.4.3
 
 Plots and prose; estimates are unchanged. `sc_plot_laws()`, `sc_plot_estimates()` and
