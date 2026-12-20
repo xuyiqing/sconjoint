@@ -1,3 +1,29 @@
+# sconjoint 0.6.0
+
+Development version (0.5.0.9000). Three additions; the estimator and every existing result are
+unchanged.
+
+* `sc_fit(hidden = integer(0))` is now documented as the linear-mean model: with no hidden layer,
+  mean tastes are an affine function of the respondent characteristics, which is the standard
+  hierarchical (mixed) logit with covariates in the mean and normal tastes. It was already
+  accepted; the same folds, taste factors, polish and downstream functions apply, so it can serve
+  as a benchmark for the neural-network mean.
+* New `sc_ideal()`: the distribution of respondents' most-preferred level of an attribute over the
+  experiment's menu, for attributes that enter utility through several coded features (such as a
+  linear and a squared term). It reports the share of respondents for whom each menu level is the
+  best one, the shares at the lowest, an interior and the highest level, and the mean
+  most-preferred level, overall or by group. New `sc_br_ideal()` builds the menu of one tax bracket
+  in the Ballard-Rosa, Martin and Scheve (2017) application, with displayed revenue held fixed or
+  following the revenue rule in expectation.
+* New `sc_learning()`: for a taste contrast, how much each respondent's own choices add to what
+  their characteristics predict. It returns each respondent's prior and posterior mean and standard
+  deviation and the variance reduction, and a summary with the split of the contrast's variance
+  into the part between respondents with different characteristics and the part among respondents
+  with the same characteristics.
+* `sc_ideal()`, `sc_br_ideal()` and `sc_learning()` are fitted descriptive summaries, like
+  `sc_fitted_law()`: each respondent is evaluated at the fit of the fold that held them out, and
+  there is no one-step correction, standard error or interval.
+
 # sconjoint 0.5.0
 
 This version reproduces the paper's current results (the December 2026 draft): the Graham and
