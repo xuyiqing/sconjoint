@@ -7,3 +7,50 @@ reference:
   - title: "Package"
     contents:
       - sconjoint-package
+  - title: "Data and fitting"
+    contents:
+      - sc_data
+      - sc_design
+      - sc_code
+      - sc_example_data
+      - sc_fit
+      - sc_select_factors
+      - sc_select_rank
+      - sc_states
+      - sc_save
+  - title: "Population quantities"
+    contents:
+      - sc_estimate
+      - print.sc_estimates
+      - sc_mean
+      - sc_share
+      - sc_contest
+      - sc_ame_switch
+      - sc_ame_rows
+      - sc_ratio
+      - sc_difference
+      - sc_importance
+      - sc_decisiveness
+      - sc_compare
+  - title: "Fitted descriptive summaries"
+    contents:
+      - sc_fitted_law
+      - sc_spread
+      - sc_ideal
+      - sc_learning
+  - title: "Respondents"
+    contents:
+      - sc_posterior
+  - title: "Tax-plan application (Ballard-Rosa, Martin and Scheve 2017)"
+    contents:
+      - starts_with("sc_br_")
+  - title: "Plots and tables"
+    contents:
+      - starts_with("sc_plot")
+      - sc_table
+  - title: "Data sets"
+    contents:
+      - br2017
+      - gs2020
+      - gs2020_ratings
+      - simconjoint

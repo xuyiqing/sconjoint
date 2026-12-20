@@ -1,7 +1,7 @@
 Package: sconjoint
 Title: Structural Random-Utility Estimation for Conjoint Experiments
-Version: 0.5.0
-Date: 2026-12-15
+Version: 0.5.0.9000
+Date: 2026-12-20
 Authors@R: c(
     person("Avidit", "Acharya", role = "aut"),
     person("Jens", "Hainmueller", role = "aut"),

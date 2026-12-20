@@ -39,7 +39,9 @@ fit's \code{selection} element.}
 
 \item{fold_seed}{Seed of the fold draw.}
 
-\item{hidden}{Hidden-layer widths of the network.}
+\item{hidden}{Hidden-layer widths of the network (default three layers of
+32, 32 and 16 units). \code{integer(0)} gives no hidden layer: mean tastes
+linear in the characteristics, the hierarchical logit (see Details).}
 
 \item{seeds}{Initialization seeds, one start per seed.}
 
@@ -78,6 +80,19 @@ the common parameters, and scores the held-out respondents.
 Training is slow at the paper's settings (several minutes per fold). The
 held-out scores feed \code{\link[=sc_select_rank]{sc_select_rank()}}; \code{\link[=sc_states]{sc_states()}} turns a fit into
 the fold states that \code{\link[=sc_estimate]{sc_estimate()}} uses.
+
+\strong{Linear mean (hierarchical logit).} With \code{hidden = integer(0)} the
+network has no hidden layer, so each mean taste is an affine function of
+the respondent's (scaled) characteristics: \verb{mu(Z_i) = b + W' Z_i}. The model
+is then the standard hierarchical (mixed) logit with respondent
+characteristics in the mean and normally distributed tastes,
+\verb{beta_i = b + W' Z_i + Lambda u_i}, with the same \code{q} taste factors,
+position effect, training recipe and cross-fitting as the default. To let a
+characteristic enter nonlinearly, or two interact, add those columns to
+\code{Z}. Everything downstream (\code{\link[=sc_states]{sc_states()}}, \code{\link[=sc_estimate]{sc_estimate()}},
+\code{\link[=sc_posterior]{sc_posterior()}}, ...) takes such a fit unchanged, so it serves as a
+benchmark for the neural-network mean; \code{\link[=sc_compare]{sc_compare()}} lines up the two
+models' estimates.
 }
 \examples{
 \donttest{
@@ -87,6 +102,10 @@ if (!is.null(toy)) {
               control = list(max_epochs = 10L), nodes = 64L, check_nodes = 128L,
               heldout_nodes = 128L)
   f
+  # the linear-mean model (hierarchical logit): no hidden layer
+  f0 <- sc_fit(toy$data, q = 1, folds = 1, hidden = integer(0), seeds = 1L,
+               control = list(max_epochs = 10L), nodes = 64L, check_nodes = 128L,
+               heldout_nodes = 128L)
 }
 }
 }

@@ -52,11 +52,12 @@ scandals (\verb{v_*}), on both rows of the matchup. The partisan-bias model
 drops these matchups (two per respondent).}
 \item{diff_violation, diff_copartisan_violation, diff_economic_rating_sq,
 diff_social_rating_sq}{Partisan-bias features, candidate 1 minus
-candidate 2 (zeros on profile 2 rows): a democratic violation (any of
+candidate 2 (zeros on profile 2 rows, as for the other contrasts): a
+democratic violation (any of
 the seven \verb{u_*} codes), a violation by a co-partisan candidate, and the
 squared rating the respondent gave the candidate's economic and social
 position (0-100, divided by 100) minus one. The two rating features are
-\code{NA} for the 18 respondents without all 16 ratings. With
+\code{NA} (on both rows) for the 18 respondents without all 16 ratings. With
 \code{diff_respParty} they are the five features of Graham and Svolik's
 partisan-bias model (their replication script \code{structural.R}).}
 }

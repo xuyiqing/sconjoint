@@ -73,6 +73,19 @@
 #' held-out scores feed [sc_select_rank()]; [sc_states()] turns a fit into
 #' the fold states that [sc_estimate()] uses.
 #'
+#' **Linear mean (hierarchical logit).** With `hidden = integer(0)` the
+#' network has no hidden layer, so each mean taste is an affine function of
+#' the respondent's (scaled) characteristics: `mu(Z_i) = b + W' Z_i`. The model
+#' is then the standard hierarchical (mixed) logit with respondent
+#' characteristics in the mean and normally distributed tastes,
+#' `beta_i = b + W' Z_i + Lambda u_i`, with the same `q` taste factors,
+#' position effect, training recipe and cross-fitting as the default. To let a
+#' characteristic enter nonlinearly, or two interact, add those columns to
+#' `Z`. Everything downstream ([sc_states()], [sc_estimate()],
+#' [sc_posterior()], ...) takes such a fit unchanged, so it serves as a
+#' benchmark for the neural-network mean; [sc_compare()] lines up the two
+#' models' estimates.
+#'
 #' @param x Data from [sc_data()], with covariates `Z`.
 #' @param q Number of taste factors, or several (for example `1:4`). With
 #'   several, every candidate is trained in each fold on the same training and
@@ -83,7 +96,9 @@
 #' @param folds Which folds to fit (default all).
 #' @param K Number of folds when `x` has none (drawn with `fold_seed`).
 #' @param fold_seed Seed of the fold draw.
-#' @param hidden Hidden-layer widths of the network.
+#' @param hidden Hidden-layer widths of the network (default three layers of
+#'   32, 32 and 16 units). `integer(0)` gives no hidden layer: mean tastes
+#'   linear in the characteristics, the hierarchical logit (see Details).
 #' @param seeds Initialization seeds, one start per seed.
 #' @param control Training settings; entries override the paper's
 #'   (`max_epochs = 200`, `patience = 10`, `learning_rate = 0.01`,
@@ -105,6 +120,10 @@
 #'               control = list(max_epochs = 10L), nodes = 64L, check_nodes = 128L,
 #'               heldout_nodes = 128L)
 #'   f
+#'   # the linear-mean model (hierarchical logit): no hidden layer
+#'   f0 <- sc_fit(toy$data, q = 1, folds = 1, hidden = integer(0), seeds = 1L,
+#'                control = list(max_epochs = 10L), nodes = 64L, check_nodes = 128L,
+#'                heldout_nodes = 128L)
 #' }
 #' }
 #' @export
